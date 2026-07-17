@@ -10,7 +10,7 @@ Created and maintained by Rafael Messias.
 
 Artifact chain:
 
-`Explore -> PRD -> TechSpec -> Tasks -> Execute -> Review -> Fix -> Validation`
+`Initiative -> Explore -> PRD -> TechSpec -> Tasks -> Execute -> Review -> Fix -> Validation`
 
 Operational loop:
 
@@ -25,6 +25,7 @@ Operational loop:
 - installable `flow-*` skills package for Codex, Claude, and custom LLM/agent targets
 - project-local sync driven by `flow.config.yaml`
 - single-project and multi-project workspace support
+- `flow-initiative` for an optional initiative hierarchy above independently executable features
 - CLI introspection for `status`, `next`, `verify`, `impact`, `projects`, and `contracts`
 - task-aware next-step resolution with dependency checks
 - multi-project verification for project ownership, cross-project dependencies, and recommended release artifacts
@@ -55,6 +56,9 @@ npx flow-sdd verify --project . --feature shopping-cart
 npx flow-sdd impact --project . --feature shopping-cart
 npx flow-sdd projects --project . --feature shopping-cart
 npx flow-sdd contracts --project . --feature shopping-cart
+npx flow-sdd status --project . --initiative commerce
+npx flow-sdd status --project . --feature commerce/checkout
+npx flow-sdd verify --project . --feature commerce/checkout
 ```
 
 ## Workspace Modes
@@ -81,6 +85,33 @@ tasks/
     task_01.md
     task_02.md
 ```
+
+### Initiatives and nested features
+
+Use `flow-initiative` when a demand is broad enough to require a roadmap of independently planned features. The existing flat layout remains supported and can coexist with nested features:
+
+```text
+tasks/
+  shopping-cart/
+    _prd.md
+    ...
+  commerce/
+    _initiative_prd.md
+    _roadmap.md
+    _design.md
+    features/
+      checkout/
+        _prd.md
+        _techspec.md
+        _tasks.md
+        task_01.md
+```
+
+For a flat feature, `id`, `qualifiedId`, and `name` are all `shopping-cart`, and `initiative` is `null`. For a nested feature, `id` and `qualifiedId` are both `commerce/checkout`, `name` is `checkout`, and `initiative` is `commerce`.
+
+`--feature` accepts a path such as `tasks/commerce/features/checkout`, a qualified ID such as `commerce/checkout`, or a simple name such as `checkout` when that name is unique. If the same simple name exists in multiple initiatives, the CLI rejects it as ambiguous and lists the qualified IDs to use. `--initiative commerce` filters `status`, `next`, `verify`, `impact`, `projects`, and `contracts`; when combined with `--feature`, both selectors must refer to the same initiative.
+
+JSON compatibility is additive: every feature representation gains `id`, `qualifiedId`, and `initiative` without losing existing fields. Full feature reports from `status` and `verify` also expose deterministic `parentDocuments`; flat features use an empty array.
 
 ### Multi-project
 
@@ -145,6 +176,20 @@ dependencies:
   - task_001
 ---
 ```
+
+Tasks may also include optional hierarchy and coordination metadata:
+
+```yaml
+initiative: commerce
+feature: checkout
+workstream: api
+owner_team: platform
+external_issue: https://tracker.example/items/123
+design_refs:
+  - docs/design/checkout.md
+```
+
+All six fields are optional and are validated only when present. `initiative` and `feature` must match the nested path when applicable; `workstream`, `owner_team`, and `external_issue` accept non-empty project conventions without requiring a provider; and each `design_refs` item must be an HTTP(S) URL or a safe workspace-relative path.
 
 ## Example: Shopping Cart Feature
 
@@ -259,6 +304,7 @@ npx flow-sdd verify --project . --feature shopping-cart
 - audits workflow artifacts by `completeness`, `correctness`, and `coherence`
 - validates multi-project task ownership and configured projects
 - flags cross-project dependencies and recommended release artifacts
+- validates referenced code paths only when `workspace.validateCodePaths: true`
 
 `impact`
 
@@ -280,7 +326,7 @@ npx flow-sdd verify --project . --feature shopping-cart
 `strict`
 
 - full governed workflow
-- installs exploration, generic docs, planning, execution, review, verification, validation, and memory skills
+- installs initiative planning, exploration, generic docs, feature planning, execution, review, verification, validation, and memory skills
 
 `quick`
 
@@ -290,7 +336,7 @@ npx flow-sdd verify --project . --feature shopping-cart
 `workspace`
 
 - planning-centric profile
-- installs exploration, generic docs, planning, task design, verification, and memory skills
+- installs initiative planning, exploration, generic docs, feature planning, task design, verification, and memory skills
 
 ## Targets
 
@@ -324,6 +370,7 @@ tools:
   - codex
 skills:
   - flow-explore
+  - flow-initiative
   - flow-plan
   - flow-prd
   - flow-techspec
@@ -339,6 +386,7 @@ aliases: true
 defaultLanguage: en-US
 workspace:
   mode: single
+  validateCodePaths: false
 projects: {}
 context: |
   Product catalog platform with strict feature-level reviews.
@@ -353,6 +401,7 @@ rules:
 Notes:
 
 - `workspace.mode` defaults to `single`
+- `workspace.validateCodePaths` defaults to `false`; enable it explicitly to verify code and review file references
 - `defaultLanguage` defines the fallback language for generated artifacts
 - explicit user language requests still win
 - `context` and `rules` are injected into installed `SKILL.md` files as a managed overlay
@@ -364,6 +413,7 @@ Canonical skills:
 
 - `flow-explore`
 - `flow-doc-workshop`
+- `flow-initiative`
 - `flow-plan`
 - `flow-prd`
 - `flow-techspec`
@@ -376,6 +426,12 @@ Canonical skills:
 - `flow-verify`
 - `flow-validation-plan`
 - `flow-memory`
+
+`flow-initiative` has no alias and is installed by the `strict` and `workspace` profiles, but not by `quick`.
+
+## Draft Lifecycle
+
+`flow-prd`, `flow-techspec`, and `flow-plan` preserve `_prd.draft.md` and `_techspec.draft.md` while review is pending, paused, or rejected. The last approved canonical document remains active until explicit approval, successful promotion, a full reread, and removal of only the corresponding draft. Drafts never satisfy `prdPresent` or `techspecPresent` in `status` and `verify`.
 
 Aliases:
 

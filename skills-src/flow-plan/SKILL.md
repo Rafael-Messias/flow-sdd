@@ -25,45 +25,56 @@ Leia `references/planning-context-isolation.md` antes de despachar o primeiro wo
 
 ## Entradas
 
-- Nome da funcionalidade, ideia ou caminho de arquivo de ideia.
-- Opcional: slug desejado para `tasks/<slug>/`.
+- Nome simples da funcionalidade, ID qualificado `initiative/feature`, caminho explicito do diretorio da feature ou caminho de arquivo de ideia.
+- Opcional: slug desejado para uma feature flat em `tasks/<slug>/`.
 - Opcional: `_idea.md`, `_prd.md` ou `_techspec.md` ja existente para modo de atualizacao.
+
+## Resolucao da Feature
+
+1. Se a entrada for um caminho explicito, aceite somente um diretorio de feature em `tasks/<feature>/` ou `tasks/<initiative>/features/<feature>/` e use o caminho resolvido.
+2. Se a entrada for `initiative/feature`, resolva para `tasks/<initiative>/features/<feature>/`.
+3. Se for nome simples, procure tanto `tasks/<feature>/` quanto `tasks/*/features/<feature>/`. Se houver mais de um resultado, liste os IDs qualificados e peca `initiative/feature` ou o caminho explicito; nao escolha por heuristica.
+4. Para uma feature nested, leia os arquivos Markdown diretamente em `tasks/<initiative>/` antes de iniciar as fases. Eles sao contexto pai, nao artefatos da feature.
+5. Fixe o diretorio resolvido durante todo o plano. Todos os workers devem receber esse caminho e, quando nested, o ID qualificado; nenhum artefato pode ser redirecionado para um diretorio flat homonimo ou para a iniciativa.
+
+Se a demanda abranger varias features ou ainda exigir definir uma fronteira de iniciativa, encaminhe para `flow-initiative` em vez de criar uma feature arbitraria.
 
 ## Fluxo
 
 1. Resolva o diretorio de planejamento.
-   - Derive o slug a partir do nome informado quando o usuario nao fornecer um caminho.
-   - Use `tasks/<slug>/` como diretorio alvo.
+   - Aplique a precedencia de caminho explicito, ID qualificado e nome simples definida acima.
+   - Derive um slug flat apenas quando a entrada representar inequivocamente uma unica feature nova fora de uma iniciativa.
+   - Registre o diretorio resolvido e o ID qualificado, quando houver.
    - Identifique artefatos existentes: `_idea.md`, `_prd.md`, `_techspec.md`, `_tasks.md` e `adrs/`.
    - Crie um checklist de fases com status `pending`.
 
 2. Execute PRD em worker fresco.
    - Inicie um worker sem copiar a conversa do orquestrador.
    - Instrua o worker a usar `flow-prd`.
-   - Passe somente nome/ideia, caminho de ideia se houver e diretorio alvo.
+   - Passe somente nome/ideia, caminho de ideia se houver, diretorio resolvido, ID qualificado e caminhos dos documentos pai quando houver.
    - Quando o worker pedir entrada, repasse a pergunta ao usuario e aguarde resposta.
    - Envie a resposta do usuario ao mesmo worker da fase.
-   - Repita ate o worker salvar `tasks/<slug>/_prd.md`.
-   - Verifique que `_prd.md` existe antes de encerrar o worker.
+   - Repita ate o worker promover `<diretorio-resolvido>/_prd.md` com seguranca.
+   - Verifique que `_prd.md` existe e `_prd.draft.md` nao existe antes de encerrar o worker.
 
 3. Execute TechSpec em worker fresco.
    - Feche o worker de PRD.
    - Inicie outro worker sem copiar a conversa do orquestrador.
    - Instrua o worker a usar `flow-techspec`.
-   - Passe o diretorio alvo e o caminho de `_prd.md`.
+   - Passe o diretorio resolvido, o ID qualificado, o caminho de `_prd.md` e os documentos pai.
    - Preserve todas as perguntas e aprovacoes tecnicas do worker.
-   - Verifique que `tasks/<slug>/_techspec.md` existe antes de encerrar o worker.
+   - Verifique que `_techspec.md` existe e `_techspec.draft.md` nao existe antes de encerrar o worker.
 
 4. Execute Tasks em worker fresco.
    - Feche o worker de TechSpec.
    - Inicie outro worker sem copiar a conversa do orquestrador.
    - Instrua o worker a usar `flow-tasks`.
-   - Passe o diretorio alvo, `_prd.md` e `_techspec.md`.
+   - Passe o diretorio resolvido, o ID qualificado, `_prd.md`, `_techspec.md` e os documentos pai.
    - Preserve a aprovacao explicita da decomposicao.
    - Verifique `_tasks.md` e arquivos `task_NN.md`.
 
 5. Valide tarefas.
-   - Use `flow-validate-tasks` no diretorio `tasks/<slug>/`.
+   - Use `flow-validate-tasks` no diretorio resolvido.
    - Se a validacao falhar, corrija somente problemas de metadata/estrutura reportados pela validacao ou retorne ao worker de tasks quando a correcao exigir decisao de decomposicao.
    - Nao conclua ate a validacao reportar `PASS` ou ate registrar bloqueio explicito.
 
@@ -92,6 +103,15 @@ Leia `references/planning-context-isolation.md` antes de despachar o primeiro wo
 - Se o usuario pedir ajuste, envie o ajuste ao worker da fase atual e aguarde novo rascunho/aprovacao.
 - A pergunta sobre rascunho preliminar de validacao deve ser objetiva e acontecer somente apos `flow-validate-tasks` concluir com `PASS`.
 
+## Lifecycle dos Drafts
+
+- Uma fase pode trabalhar somente na conversa. Quando a revisao exigir persistencia, use `_prd.draft.md` ou `_techspec.draft.md` no diretorio resolvido.
+- Preserve o draft enquanto estiver pendente, pausado ou rejeitado, inclusive quando ja existir um arquivo canonico aprovado. A existencia do canonico nao torna o draft obsoleto.
+- Nao avance da fase de PRD ou TechSpec enquanto o draft correspondente existir.
+- Depois da aprovacao explicita, o worker deve escrever o conteudo aprovado no arquivo canonico, reler o canonico completo, confirmar igualdade com a versao aprovada e somente entao remover o draft correspondente.
+- Confirme ao final da promocao que o canonico existe e o draft nao existe. Falha de escrita, releitura, comparacao ou remocao mantem a fase aberta e o draft preservado.
+- Nunca remova draft rejeitado nem sobrescreva um canonico antes de uma decisao explicita do usuario.
+
 ## Orcamento do Contexto do Orquestrador
 
 Mantenha no contexto pai apenas:
@@ -113,11 +133,13 @@ Use flow-prd para criar ou atualizar o PRD desta feature.
 
 Nome/ideia: <nome-ou-ideia>
 Caminho de ideia, se houver: <arquivo-ou-vazio>
-Diretorio alvo: <tasks/slug>
+ID qualificado, se houver: <initiative/feature-ou-vazio>
+Diretorio alvo resolvido: <diretorio-resolvido>
+Documentos Markdown da iniciativa, se houver: <paths-ou-vazio>
 
 Modo obrigatorio: estritamente interativo. Quando precisar de pergunta, escolha ou aprovacao do usuario, emita exatamente uma pergunta/opcoes e pare. Nao responda pelo usuario. Nao prossiga sem entrada explicita.
 
-Controle de contexto: nao cole conteudo longo na resposta final ao orquestrador. Use caminhos de arquivos para rascunhos longos quando necessario. O arquivo canonico _prd.md so pode existir apos aprovacao.
+Controle de contexto: nao cole conteudo longo na resposta final ao orquestrador. Quando a revisao exigir arquivo, preserve _prd.draft.md ate a promocao segura. O arquivo canonico _prd.md so pode ser criado ou atualizado apos aprovacao explicita, releitura e comparacao.
 ```
 
 ### Worker de TechSpec
@@ -125,12 +147,14 @@ Controle de contexto: nao cole conteudo longo na resposta final ao orquestrador.
 ```text
 Use flow-techspec para criar ou atualizar a especificacao tecnica desta feature.
 
-Diretorio alvo: <tasks/slug>
-PRD: <tasks/slug>/_prd.md
+ID qualificado, se houver: <initiative/feature-ou-vazio>
+Diretorio alvo resolvido: <diretorio-resolvido>
+PRD: <diretorio-resolvido>/_prd.md
+Documentos Markdown da iniciativa, se houver: <paths-ou-vazio>
 
 Modo obrigatorio: estritamente interativo. Preserve perguntas tecnicas e aprovacao final. Nao prossiga sem entrada explicita do usuario.
 
-Controle de contexto: retorne perguntas, opcoes e caminhos. Evite colar documentos longos no contexto do orquestrador. O arquivo canonico _techspec.md so pode existir apos aprovacao.
+Controle de contexto: retorne perguntas, opcoes e caminhos. Evite colar documentos longos no contexto do orquestrador. Quando a revisao exigir arquivo, preserve _techspec.draft.md ate a promocao segura. O canonico _techspec.md so pode ser criado ou atualizado apos aprovacao explicita, releitura e comparacao.
 ```
 
 ### Worker de Tasks
@@ -138,9 +162,10 @@ Controle de contexto: retorne perguntas, opcoes e caminhos. Evite colar document
 ```text
 Use flow-tasks para decompor a feature em tarefas executaveis.
 
-Diretorio alvo: <tasks/slug>
-PRD: <tasks/slug>/_prd.md
-TechSpec: <tasks/slug>/_techspec.md
+ID qualificado, se houver: <initiative/feature-ou-vazio>
+Diretorio alvo resolvido: <diretorio-resolvido>
+PRD: <diretorio-resolvido>/_prd.md
+TechSpec: <diretorio-resolvido>/_techspec.md
 
 Modo obrigatorio: estritamente interativo. Apresente a decomposicao para aprovacao e pare. Nao aprove pelo usuario.
 
@@ -152,7 +177,8 @@ Controle de contexto: retorne perguntas, opcoes e caminhos. Evite colar document
 ```text
 Use flow-validation-plan para gerar um rascunho preliminar do plano de validacao desta feature.
 
-Diretorio alvo: <tasks/slug>
+ID qualificado, se houver: <initiative/feature-ou-vazio>
+Diretorio alvo resolvido: <diretorio-resolvido>
 Modo de saida: preliminary
 
 Modo obrigatorio: estritamente interativo. Pergunte somente o minimo necessario para produzir um rascunho acionavel. Se a informacao nao for necessaria agora, registre como pergunta em aberto em vez de bloquear o rascunho.
@@ -163,6 +189,7 @@ Controle de contexto: retorne perguntas, opcoes e caminhos. Gere artefatos preli
 ## Criterios de Conclusao
 
 - `_prd.md`, `_techspec.md`, `_tasks.md` e `task_NN.md` existem ou ha bloqueio documentado.
+- `_prd.draft.md` e `_techspec.draft.md` nao existem quando suas fases forem consideradas concluidas.
 - As aprovacoes exigidas pelos skills de PRD, TechSpec e Tasks foram obtidas do usuario.
 - Cada fase rodou em worker fresco distinto.
 - `flow-validate-tasks` reportou `PASS` ou o motivo de falha esta claro.

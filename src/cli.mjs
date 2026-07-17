@@ -19,12 +19,12 @@ Usage:
   flow-sdd init [--project <path>] [--tools <csv>] [--profile <name>]
   flow-sdd update [--project <path>] [--tools <csv>] [--profile <name>]
   flow-sdd doctor [--project <path>] [--strict]
-  flow-sdd status [--project <path>] [--feature <name-or-path>] [--json]
-  flow-sdd next [--project <path>] [--feature <name-or-path>] [--json]
-  flow-sdd verify [--project <path>] [--feature <name-or-path>] [--json]
-  flow-sdd impact [--project <path>] [--feature <name-or-path>] [--json]
-  flow-sdd projects [--project <path>] [--feature <name-or-path>] [--json]
-  flow-sdd contracts [--project <path>] [--feature <name-or-path>] [--json]
+  flow-sdd status [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
+  flow-sdd next [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
+  flow-sdd verify [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
+  flow-sdd impact [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
+  flow-sdd projects [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
+  flow-sdd contracts [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
 `;
 
 export async function runCli(argv, cwd, io) {

@@ -9,6 +9,14 @@ status: pending
 title: [Título da tarefa]
 type: [frontend, backend, docs, test, infra, refactor, chore ou bugfix]
 complexity: [low, medium, high, critical]
+# Metadados opcionais: remova cada campo sem evidência no path, nos documentos ou na entrada do usuário.
+initiative: [nome da iniciativa quando a feature for nested]
+feature: [nome da feature quando aplicável]
+workstream: [fluxo de trabalho conforme convenção local]
+owner_team: [owner ou equipe conforme convenção local]
+external_issue: [URL ou identificador externo opcional]
+design_refs:
+  - [URL HTTP(S) ou path relativo seguro dentro do workspace]
 project: [nome-do-projeto quando aplicável]
 repository: [../repositorio ou URL quando aplicável]
 area: [frontend, backend, worker, database, api, infra ou equivalente]
@@ -85,6 +93,8 @@ Referencie a seção de implementação da TechSpec para padrões e interfaces.]
 
 ## Diretrizes
 
+- `initiative`, `feature`, `workstream`, `owner_team`, `external_issue` e `design_refs` são opcionais; omita individualmente qualquer campo sem evidência.
+- Quando presentes, `initiative` e `feature` devem corresponder ao diretório resolvido. `external_issue` não exige fornecedor e `design_refs` aceita apenas URLs HTTP(S) ou paths relativos seguros dentro do workspace.
 - Em `workspace.mode: single`, `project`, `repository` e `area` são opcionais.
 - Em `workspace.mode: multi-project`, tarefas executáveis devem informar `project`; `repository` e `area` são fortemente recomendados.
 - Cada tarefa deve ser implementável de forma independente quando dependências estiverem concluídas.

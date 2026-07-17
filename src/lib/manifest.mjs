@@ -1,6 +1,7 @@
 export const SKILLS = [
   { canonical: "flow-explore", aliases: ["explore"] },
   { canonical: "flow-doc-workshop", aliases: ["docs"] },
+  { canonical: "flow-initiative", aliases: [] },
   { canonical: "flow-plan", aliases: ["plan"] },
   { canonical: "flow-prd", aliases: ["prd", "propose"] },
   { canonical: "flow-techspec", aliases: ["techspec", "design"] },
@@ -43,6 +44,7 @@ export const PROFILE_PRESETS = {
     skills: [
       "flow-explore",
       "flow-doc-workshop",
+      "flow-initiative",
       "flow-plan",
       "flow-prd",
       "flow-techspec",

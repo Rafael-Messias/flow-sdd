@@ -10,8 +10,16 @@ Decomponha requisitos em tarefas acionáveis e informadas pelo código.
 
 ## Entradas
 
-- Nome da funcionalidade que identifica `tasks/<nome>/`.
+- Nome simples da funcionalidade, ID qualificado `initiative/feature` ou caminho explícito do diretório da feature.
 - Pelo menos `_prd.md` ou `_techspec.md` nesse diretório.
+
+## Resolução da Feature
+
+1. Se a entrada for caminho explícito, aceite somente `tasks/<feature>/` ou `tasks/<initiative>/features/<feature>/` e fixe o diretório resolvido.
+2. Se for ID qualificado `initiative/feature`, resolva `tasks/<initiative>/features/<feature>/`.
+3. Se for nome simples, procure nos layouts flat e nested. Se houver mais de um resultado, liste os IDs qualificados e peça ID ou path; não escolha silenciosamente.
+4. Para nested, leia todos os arquivos Markdown diretamente em `tasks/<initiative>/` antes do PRD, TechSpec e ADRs da feature.
+5. Gere `_tasks.md`, `task_NN.md` e artefatos auxiliares somente no diretório resolvido. Nunca grave no pai nem em um flat homônimo.
 
 ## Fluxo
 
@@ -24,8 +32,10 @@ Decomponha requisitos em tarefas acionáveis e informadas pelo código.
    - Use somente os tipos default permitidos: `frontend`, `backend`, `docs`, `test`, `infra`, `refactor`, `chore`, `bugfix`.
 
 3. Carregue contexto.
-   - Leia `_prd.md` e `_techspec.md` de `tasks/<nome>/`.
-   - Leia ADRs em `tasks/<nome>/adrs/`.
+   - Aplique a resolução acima e registre o diretório resolvido, o nome da feature e a iniciativa, quando houver.
+   - Leia `_prd.md` e `_techspec.md` do diretório resolvido.
+   - Leia ADRs em `<diretório-resolvido>/adrs/`.
+   - Em nested, use os Markdown do pai como contexto de objetivos, restrições, roadmap e design compartilhado sem duplicá-los nas tarefas.
    - Se `_techspec.md` estiver ausente, avise que as tarefas serão mais altas, derive tarefas do PRD e explicite lacunas de implementação em vez de inventar detalhes.
    - Se ambos estiverem ausentes, pare e peça que o usuário crie pelo menos um.
    - Explore o código para arquivos a criar/alterar, padrões de teste e convenções.
@@ -36,6 +46,12 @@ Decomponha requisitos em tarefas acionáveis e informadas pelo código.
    - Cada tarefa deve ser implementável quando suas dependências declaradas estiverem concluídas.
    - Não permita dependências circulares.
    - Cada tarefa precisa de `id`, `title`, tipo default, complexidade e dependências.
+   - Dependências em `dependencies` podem apontar somente para tasks do mesmo diretório resolvido; dependências entre features pertencem ao roadmap da iniciativa.
+   - Os campos `initiative`, `feature`, `workstream`, `owner_team`, `external_issue` e `design_refs` são opcionais. Inclua cada um somente quando houver evidência no path, nos documentos lidos ou na entrada do usuário; nunca use placeholders para forçar preenchimento.
+   - Quando presentes, `initiative` e `feature` devem corresponder ao path resolvido; em layout flat, não invente `initiative`.
+   - `workstream` e `owner_team` são strings livres da convenção local, sem enum ou estrutura organizacional global.
+   - `external_issue` pode ser URL ou identificador externo aceito localmente, sem exigir fornecedor nem consulta de rede.
+   - `design_refs` deve ser uma lista de URLs HTTP(S) ou paths relativos seguros dentro do workspace; não inclua referência sem evidência.
    - Em multi-project:
      - toda tarefa executável deve ter `project`;
      - o valor de `project` deve existir em `flow.config.yaml`;
@@ -51,7 +67,7 @@ Decomponha requisitos em tarefas acionáveis e informadas pelo código.
    - Use `references/task-template.md` e `references/task-context-schema.md`.
 
 5. Gere artefatos auxiliares quando aplicável.
-   - Em multi-project com mais de um projeto impactado, crie `_impact-map.md`.
+   - Em multi-project com mais de um projeto impactado, crie `_impact-map.md` no diretório resolvido.
    - Se houver integração entre APIs, jobs ou serviços, crie `_contracts.md`.
    - Se a entrega exigir coordenação operacional entre projetos, crie `_release-plan.md`.
    - Se houver banco, migração ou integração crítica, crie `_rollback-plan.md`.
@@ -86,6 +102,7 @@ Decomponha requisitos em tarefas acionáveis e informadas pelo código.
    - Escreva `task_01.md`, `task_02.md` etc.
    - Cada arquivo começa com YAML frontmatter contendo `id`, `status`, `title`, `type`, `complexity` e `dependencies`.
    - Em multi-project, inclua também `project`; `repository` e `area` quando aplicável.
+   - Inclua os seis metadados opcionais somente conforme a evidência definida acima; a ausência de qualquer um deles é válida.
    - Use `dependencies: []` quando não houver dependências.
    - Numeração deve ser sequencial e consistente.
 
@@ -98,7 +115,7 @@ Decomponha requisitos em tarefas acionáveis e informadas pelo código.
    - Se uma tarefa falhar no enriquecimento, continue e reporte tudo ao final.
 
 9. Valide.
-   - Use a skill `flow-validate-tasks` para validar `tasks/<nome>/`.
+   - Use a skill `flow-validate-tasks` para validar o diretório resolvido.
    - Se a validação falhar, corrija os problemas reportados e invoque `flow-validate-tasks` novamente.
    - Não conclua até a skill reportar `PASS`.
 

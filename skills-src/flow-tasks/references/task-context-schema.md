@@ -17,6 +17,19 @@ Metadados de tarefa são lidos diretamente do YAML frontmatter do arquivo `task_
 - `repository`: opcional, porém recomendado em multi-project.
 - `area`: opcional, porém recomendado em multi-project para indicar fronteira técnica.
 
+## Metadados Opcionais
+
+Os seis campos abaixo são aditivos e sempre opcionais. A ausência de qualquer um deles é válida:
+
+- `initiative`: string não vazia. Em feature nested, quando presente, deve corresponder ao diretório `tasks/<initiative>/`.
+- `feature`: string não vazia. Quando presente, deve corresponder ao nome do diretório resolvido da feature.
+- `workstream`: string não vazia, sem enum global obrigatório.
+- `owner_team`: string não vazia, sem impor estrutura organizacional ou lista global de times.
+- `external_issue`: string não vazia; pode ser URL ou identificador aceito pela convenção local, sem exigir fornecedor ou consulta de rede.
+- `design_refs`: lista YAML de strings não vazias. Cada item pode ser uma URL HTTP(S) ou um path relativo seguro dentro do workspace, sem formato ligado a ferramenta específica.
+
+Valide somente campos presentes. URLs HTTP(S) em `design_refs` não exigem verificação de existência; paths locais devem ser relativos, permanecer dentro do workspace e existir. Não gere placeholders para campos sem evidência.
+
 ## Status
 
 - `pending`: não iniciada.

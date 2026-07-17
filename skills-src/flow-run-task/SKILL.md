@@ -18,13 +18,25 @@ Execute uma tarefa de PRD desde exploração até atualização de tracking.
 - Opcional: memória compartilhada.
 - Opcional: memória da tarefa atual.
 
+## Resolução da Feature
+
+1. Se o chamador fornecer o diretório da feature ou um arquivo dentro dele, aceite somente `tasks/<feature>/` ou `tasks/<initiative>/features/<feature>/` e derive um único diretório resolvido.
+2. Se receber ID qualificado `initiative/feature`, resolva o diretório nested correspondente.
+3. Se receber nome simples, procure nos layouts flat e nested. Em mais de um match, liste os IDs qualificados e peça ID ou path; não execute até eliminar a ambiguidade.
+4. Para nested, leia os arquivos Markdown diretamente em `tasks/<initiative>/` antes dos documentos e ADRs da feature.
+5. Confirme que arquivo da tarefa e `_tasks.md` pertencem ao mesmo diretório resolvido. Grave memória, checkboxes, status e demais artefatos de tracking somente nele; nunca atualize o pai nem um flat homônimo.
+
+As alterações de código continuam seguindo o escopo da tarefa no repositório; a restrição de destino acima se aplica aos artefatos e ao tracking do workflow.
+
 ## Fluxo
 
 1. Aterre no repositório e no PRD.
+   - Resolva a feature pelas regras acima e preserve seu caminho qualificado durante toda a execução.
    - Leia a especificação da tarefa.
    - Leia orientações do repositório indicadas pelo chamador.
    - Leia documentos do PRD, especialmente `_techspec.md` e `_tasks.md`.
    - Leia ADRs em `adrs/`.
+   - Em nested, trate os Markdown do pai como contexto e restrições adicionais, sem substituir a tarefa ou a TechSpec local.
    - Se houver conflito entre tarefa, TechSpec e ADRs, pare e reporte.
    - Se houver caminhos de memória, use `flow-memory` antes de editar.
    - Reconcilie o estado atual do workspace.
@@ -47,7 +59,7 @@ Execute uma tarefa de PRD desde exploração até atualização de tracking.
 
 5. Atualize tracking.
    - Se houver memória, atualize-a primeiro.
-   - Use os caminhos de tarefa e lista mestre fornecidos.
+   - Use os caminhos de tarefa e lista mestre confirmados dentro do diretório resolvido.
    - Marque subtarefas concluídas só com evidência.
    - Mude status para `completed` só após verificação limpa e auto-revisão.
    - Leia `references/tracking-checklist.md`.

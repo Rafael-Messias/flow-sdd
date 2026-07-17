@@ -16,6 +16,8 @@ await testWorkspaceProfile();
 await testCustomToolTargets();
 await testWorkflowIntrospectionAndVerification();
 await testMultiProjectWorkflow();
+await testInitiativeHierarchyAndFilters();
+await testInitiativeMetadataAndPathSafety();
 await testInvalidToolSelection();
 
 console.log("smoke tests passed");
@@ -30,6 +32,7 @@ async function testListCommand() {
   const payload = JSON.parse(stdout.value());
   assert.ok(payload.skills.some((skill) => skill.canonical === "flow-explore"));
   assert.ok(payload.skills.some((skill) => skill.canonical === "flow-doc-workshop"));
+  assert.ok(payload.skills.some((skill) => skill.canonical === "flow-initiative"));
   assert.ok(payload.profiles.quick);
   assert.ok(payload.profiles.workspace);
 }
@@ -45,6 +48,7 @@ async function testStrictProfileLifecycle() {
   assert.equal(config.profile, "strict");
   assert.ok(config.skills.includes("flow-explore"));
   assert.ok(config.skills.includes("flow-doc-workshop"));
+  assert.ok(config.skills.includes("flow-initiative"));
   assert.equal(config.defaultLanguage, "pt-BR");
   assert.equal(config.compat, undefined);
 
@@ -52,6 +56,10 @@ async function testStrictProfileLifecycle() {
   await fs.access(path.join(root, ".agents", "skills", "docs"));
   await fs.access(path.join(root, ".agents", "skills", "flow-plan"));
   await fs.access(path.join(root, ".agents", "skills", "plan"));
+  await fs.access(path.join(root, ".agents", "skills", "flow-initiative", "references", "initiative-prd-template.md"));
+  await fs.access(path.join(root, ".agents", "skills", "flow-initiative", "references", "roadmap-template.md"));
+  await fs.access(path.join(root, ".agents", "skills", "flow-initiative", "references", "design-template.md"));
+  await assert.rejects(fs.access(path.join(root, ".agents", "skills", "initiative")));
   await fs.access(path.join(root, ".claude", "skills", "flow-plan"));
 
   const skillBefore = await fs.readFile(path.join(root, ".agents", "skills", "flow-plan", "SKILL.md"), "utf8");
@@ -64,6 +72,16 @@ async function testStrictProfileLifecycle() {
 
   const skillAfter = await fs.readFile(path.join(root, ".agents", "skills", "flow-plan", "SKILL.md"), "utf8");
   assert.equal(skillAfter, skillBefore);
+
+  const prdSkill = await fs.readFile(path.join(root, ".agents", "skills", "flow-prd", "SKILL.md"), "utf8");
+  const techspecSkill = await fs.readFile(path.join(root, ".agents", "skills", "flow-techspec", "SKILL.md"), "utf8");
+  const planSkill = await fs.readFile(path.join(root, ".agents", "skills", "flow-plan", "SKILL.md"), "utf8");
+  assert.match(prdSkill, /_prd\.draft\.md/);
+  assert.match(prdSkill, /aprova/i);
+  assert.match(techspecSkill, /_techspec\.draft\.md/);
+  assert.match(techspecSkill, /aprova/i);
+  assert.match(planSkill, /draft/i);
+  assert.match(planSkill, /initiative\/feature/i);
 
   stdout.reset();
   stderr.reset();
@@ -102,6 +120,7 @@ async function testQuickProfileOverlay() {
   assert.ok(config.skills.includes("flow-explore"));
   assert.ok(!config.skills.includes("flow-doc-workshop"));
   assert.ok(!config.skills.includes("flow-validation-plan"));
+  assert.ok(!config.skills.includes("flow-initiative"));
 
   await fs.access(path.join(root, ".agents", "skills", "flow-explore"));
   await fs.access(path.join(root, ".agents", "skills", "explore"));
@@ -109,6 +128,7 @@ async function testQuickProfileOverlay() {
   await fs.access(path.join(root, ".agents", "skills", "design"));
   await assert.rejects(fs.access(path.join(root, ".agents", "skills", "flow-doc-workshop")));
   await assert.rejects(fs.access(path.join(root, ".agents", "skills", "flow-validation-plan")));
+  await assert.rejects(fs.access(path.join(root, ".agents", "skills", "flow-initiative")));
   await assert.rejects(fs.access(path.join(root, ".claude")));
 
   const installedSkill = await fs.readFile(path.join(root, ".agents", "skills", "flow-plan", "SKILL.md"), "utf8");
@@ -138,12 +158,14 @@ async function testWorkspaceProfile() {
   assert.ok(config.skills.includes("flow-doc-workshop"));
   assert.ok(config.skills.includes("flow-plan"));
   assert.ok(config.skills.includes("flow-verify"));
+  assert.ok(config.skills.includes("flow-initiative"));
   assert.ok(!config.skills.includes("flow-run"));
 
   await fs.access(path.join(root, ".agents", "skills", "flow-doc-workshop"));
   await fs.access(path.join(root, ".agents", "skills", "docs"));
   await fs.access(path.join(root, ".agents", "skills", "flow-plan"));
   await fs.access(path.join(root, ".agents", "skills", "flow-verify"));
+  await fs.access(path.join(root, ".agents", "skills", "flow-initiative"));
   await assert.rejects(fs.access(path.join(root, ".agents", "skills", "flow-run")));
   await assert.rejects(fs.access(path.join(root, ".claude")));
 }
@@ -681,6 +703,233 @@ dependencies: []
   assert.match(brokenPayload.feature.findings.completeness.join("\n"), /missing the project field in multi-project mode/i);
 }
 
+async function testInitiativeHierarchyAndFilters() {
+  const root = await makeTempProjectRoot();
+
+  await fs.mkdir(path.join(root, "tasks", "commerce"), { recursive: true });
+  await fs.writeFile(path.join(root, "tasks", "commerce", "_initiative_prd.md"), "# Commerce initiative\n", "utf8");
+  await fs.writeFile(path.join(root, "tasks", "commerce", "_roadmap.md"), "# Roadmap\n", "utf8");
+  await fs.writeFile(path.join(root, "tasks", "commerce", "_design.md"), "# Design\n", "utf8");
+
+  await writeWorkflowFeature(root, ["commerce", "features", "checkout"], { completed: true });
+  await writeWorkflowFeature(root, ["commerce", "features", "returns"], { completed: true });
+  await writeWorkflowFeature(root, ["catalog", "features", "search"], { completed: true });
+  await writeWorkflowFeature(root, ["support", "features", "search"], { completed: true });
+  await writeWorkflowFeature(root, ["flat-feature"], { completed: true });
+
+  let result = await runJsonCommand(["status", "--project", root], root);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.payload.mode, "workspace");
+  assert.equal(result.payload.features.length, 5);
+
+  const flat = result.payload.features.find((feature) => feature.name === "flat-feature");
+  assert.deepEqual(
+    { id: flat.id, qualifiedId: flat.qualifiedId, name: flat.name, initiative: flat.initiative },
+    { id: "flat-feature", qualifiedId: "flat-feature", name: "flat-feature", initiative: null }
+  );
+
+  const checkout = result.payload.features.find((feature) => feature.qualifiedId === "commerce/checkout");
+  assert.deepEqual(
+    { id: checkout.id, qualifiedId: checkout.qualifiedId, name: checkout.name, initiative: checkout.initiative },
+    { id: "commerce/checkout", qualifiedId: "commerce/checkout", name: "checkout", initiative: "commerce" }
+  );
+  assert.deepEqual(
+    checkout.parentDocuments.map((document) => path.basename(document.path)),
+    ["_design.md", "_initiative_prd.md", "_roadmap.md"]
+  );
+  assert.equal(checkout.parentDocuments.find((document) => path.basename(document.path) === "_initiative_prd.md").kind, "initiative-prd");
+  assert.equal(checkout.nextStep.command, null);
+
+  for (const selector of ["commerce/checkout", "tasks/commerce/features/checkout", "checkout"]) {
+    result = await runJsonCommand(["status", "--project", root, "--feature", selector], root);
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.payload.feature.qualifiedId, "commerce/checkout");
+  }
+
+  result = await runJsonCommand([
+    "status",
+    "--project",
+    root,
+    "--feature",
+    path.join(root, "tasks", "commerce", "features", "checkout")
+  ], root);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.payload.feature.qualifiedId, "commerce/checkout");
+
+  await assert.rejects(
+    runCli(["status", "--project", root, "--feature", "search", "--json"], root, io(createBuffer())),
+    /catalog\/search.*support\/search|support\/search.*catalog\/search/i
+  );
+
+  result = await runJsonCommand(["status", "--project", root, "--initiative", "commerce"], root);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.payload.mode, "workspace");
+  assert.deepEqual(result.payload.features.map((feature) => feature.qualifiedId), ["commerce/checkout", "commerce/returns"]);
+
+  result = await runJsonCommand(["status", "--project", root, "--initiative", "missing"], root);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.payload.mode, "empty");
+  assert.deepEqual(result.payload.features, []);
+
+  result = await runJsonCommand([
+    "status",
+    "--project",
+    root,
+    "--initiative",
+    "commerce",
+    "--feature",
+    "commerce/checkout"
+  ], root);
+  assert.equal(result.payload.feature.qualifiedId, "commerce/checkout");
+
+  await assert.rejects(
+    runCli([
+      "status",
+      "--project",
+      root,
+      "--initiative",
+      "catalog",
+      "--feature",
+      "commerce/checkout",
+      "--json"
+    ], root, io(createBuffer())),
+    /initiative.*catalog|does not belong/i
+  );
+
+  for (const command of ["next", "verify", "projects"]) {
+    result = await runJsonCommand([command, "--project", root, "--initiative", "commerce"], root);
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.payload.mode, "workspace");
+    const items = command === "next" ? result.payload.options : result.payload.features;
+    assert.ok(items.every((feature) => feature.initiative === "commerce"));
+    assert.ok(items.every((feature) => feature.qualifiedId.startsWith("commerce/")));
+  }
+
+  result = await runJsonCommand(["impact", "--project", root, "--initiative", "commerce"], root);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.payload.mode, "error");
+  assert.match(result.payload.message, /--feature/);
+
+  result = await runJsonCommand(["contracts", "--project", root, "--initiative", "commerce"], root);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.payload.mode, "error");
+  assert.match(result.payload.findings.join("\n"), /--feature/);
+}
+
+async function testInitiativeMetadataAndPathSafety() {
+  const root = await makeTempProjectRoot();
+  const outsideRoot = await fs.mkdtemp(path.join(os.tmpdir(), "flow-sdd-outside-"));
+  const designPath = path.join(root, "docs", "design", "checkout.md");
+  await fs.mkdir(path.dirname(designPath), { recursive: true });
+  await fs.writeFile(designPath, "# Checkout design\n", "utf8");
+
+  await fs.mkdir(path.join(root, "tasks", "commerce"), { recursive: true });
+  await fs.writeFile(path.join(root, "tasks", "commerce", "_initiative_prd.md"), "# Commerce initiative\n", "utf8");
+  const featureDir = await writeWorkflowFeature(root, ["commerce", "features", "checkout"], {
+    completed: true,
+    referencedPaths: ["src/missing.ts", "ORDER_STATUS", "src/**/*.ts", "https://example.com/file.ts", "path/..."],
+    metadata: {
+      initiative: "commerce",
+      feature: "checkout",
+      workstream: "api",
+      owner_team: "platform",
+      external_issue: "TRACK-123",
+      design_refs: ["https://design.example/items/123", "docs/design/checkout.md"]
+    }
+  });
+
+  let result = await runJsonCommand(["status", "--project", root, "--feature", "commerce/checkout"], root);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.payload.workspace.validateCodePaths, false);
+  const task = result.payload.feature.tasks.files[0];
+  assert.equal(task.initiative, "commerce");
+  assert.equal(task.feature, "checkout");
+  assert.equal(task.workstream, "api");
+  assert.equal(task.owner_team, "platform");
+  assert.equal(task.external_issue, "TRACK-123");
+  assert.deepEqual(task.design_refs, ["https://design.example/items/123", "docs/design/checkout.md"]);
+
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "commerce/checkout"], root);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.payload.verdict, "PASS");
+
+  const configPath = path.join(root, "flow.config.yaml");
+  await fs.writeFile(configPath, YAML.stringify({ workspace: { mode: "single", validateCodePaths: true } }), "utf8");
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "commerce/checkout"], root);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.payload.workspace.validateCodePaths, true);
+  assert.match(result.payload.feature.findings.correctness.join("\n"), /src\/missing\.ts/i);
+  assert.doesNotMatch(result.payload.feature.findings.correctness.join("\n"), /ORDER_STATUS|\*\*|example\.com|path\/\.\.\./i);
+
+  await fs.mkdir(path.join(root, "tasks", "draft-only"), { recursive: true });
+  await fs.writeFile(path.join(root, "tasks", "draft-only", "_idea.md"), "# Idea\n", "utf8");
+  await fs.writeFile(path.join(root, "tasks", "draft-only", "_prd.draft.md"), "# Pending PRD\n", "utf8");
+  result = await runJsonCommand(["status", "--project", root, "--feature", "draft-only"], root);
+  assert.equal(result.payload.feature.artifacts.prdPresent, false);
+  assert.equal(result.payload.feature.phase, "needs-prd");
+
+  await fs.mkdir(path.join(outsideRoot, "external-feature"), { recursive: true });
+  await fs.writeFile(path.join(outsideRoot, "external-feature", "_prd.md"), "# External\n", "utf8");
+  await assert.rejects(
+    runCli([
+      "status",
+      "--project",
+      root,
+      "--feature",
+      path.join(outsideRoot, "external-feature"),
+      "--json"
+    ], root, io(createBuffer())),
+    /inside tasks|stay inside|must be within/i
+  );
+
+  await fs.writeFile(path.join(root, "tasks", "not-a-directory.md"), "# File\n", "utf8");
+  await fs.mkdir(path.join(root, "tasks", "empty-directory"), { recursive: true });
+  await assert.rejects(
+    runCli(["status", "--project", root, "--feature", "tasks/not-a-directory.md", "--json"], root, io(createBuffer())),
+    /directory|workflow artifacts|not found/i
+  );
+  await assert.rejects(
+    runCli(["status", "--project", root, "--feature", "tasks/empty-directory", "--json"], root, io(createBuffer())),
+    /workflow artifacts|not found/i
+  );
+
+  const symlinkPath = path.join(root, "tasks", "external-link");
+  try {
+    await fs.symlink(path.join(outsideRoot, "external-feature"), symlinkPath, process.platform === "win32" ? "junction" : "dir");
+    await assert.rejects(
+      runCli(["status", "--project", root, "--feature", "tasks/external-link", "--json"], root, io(createBuffer())),
+      /inside tasks|stay inside|must be within/i
+    );
+  } catch (error) {
+    if (!error || !["EPERM", "EACCES", "ENOSYS"].includes(error.code)) {
+      throw error;
+    }
+  }
+
+  const taskPath = path.join(featureDir, "task_01.md");
+  const invalidMetadata = {
+    id: "task_01",
+    status: "completed",
+    title: "Implement checkout",
+    type: "backend",
+    complexity: "medium",
+    initiative: "catalog",
+    feature: "checkout",
+    design_refs: ["../outside.md"],
+    dependencies: []
+  };
+  await fs.writeFile(taskPath, `---\n${YAML.stringify(invalidMetadata)}---\n`, "utf8");
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "commerce/checkout"], root);
+  assert.equal(result.exitCode, 1);
+  assert.match(
+    [
+      ...result.payload.feature.findings.correctness,
+      ...result.payload.feature.findings.coherence
+    ].join("\n"),
+    /initiative|design_refs|outside/i
+  );
+}
+
 async function testInvalidToolSelection() {
   const root = await makeTempProjectRoot();
   const { stdout, stderr } = createIo();
@@ -693,6 +942,63 @@ async function testInvalidToolSelection() {
 
 async function makeTempProjectRoot() {
   return fs.mkdtemp(path.join(os.tmpdir(), "flow-sdd-"));
+}
+
+async function writeWorkflowFeature(root, relativeParts, options = {}) {
+  const featureDir = path.join(root, "tasks", ...relativeParts);
+  const completed = options.completed === true;
+  const status = completed ? "completed" : "pending";
+  const title = options.title ?? "Implement checkout";
+  const metadata = {
+    id: "task_01",
+    status,
+    title,
+    type: "backend",
+    complexity: "medium",
+    dependencies: [],
+    ...(options.metadata ?? {})
+  };
+  const referenceLines = (options.referencedPaths ?? []).map((reference) => `- \`${reference}\`: reference`).join("\n");
+
+  await fs.mkdir(featureDir, { recursive: true });
+  await fs.writeFile(path.join(featureDir, "_prd.md"), "# PRD\n", "utf8");
+  await fs.writeFile(path.join(featureDir, "_techspec.md"), "# TechSpec\n", "utf8");
+  await fs.writeFile(
+    path.join(featureDir, "_tasks.md"),
+    `# Tasks
+
+| ID | Title | Status | Complexity | Dependencies |
+|---|---|---|---|---|
+| task_01 | ${title} | ${status} | medium | - |
+`,
+    "utf8"
+  );
+  await fs.writeFile(
+    path.join(featureDir, "task_01.md"),
+    `---\n${YAML.stringify(metadata)}---
+
+# Task 01
+
+${referenceLines ? `## Relevant files\n${referenceLines}\n` : ""}`,
+    "utf8"
+  );
+
+  if (completed) {
+    await fs.mkdir(path.join(featureDir, "reviews-001"), { recursive: true });
+    await fs.writeFile(path.join(featureDir, "_test_plan.md"), "# Test plan\n", "utf8");
+  }
+
+  return featureDir;
+}
+
+async function runJsonCommand(args, root) {
+  const { stdout, stderr } = createIo();
+  const exitCode = await runCli([...args, "--json"], root, io(stdout, stderr));
+  return {
+    exitCode,
+    payload: JSON.parse(stdout.value()),
+    stderr: stderr.value()
+  };
 }
 
 function createIo() {

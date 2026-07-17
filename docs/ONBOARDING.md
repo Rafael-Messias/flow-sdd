@@ -32,13 +32,14 @@ Recommended habit:
 
 1. `flow-explore` when discovery is needed.
 2. `flow-doc-workshop` for generic repository documents outside the SDD core.
-3. `flow-plan` for PRD + TechSpec + task generation.
-4. Optionally accept the `preliminary` validation draft that `flow-plan` can offer right after validated tasks.
-5. `flow-run` or `flow-run-task` for implementation.
-6. `flow-sdd verify` before `flow-review`.
-7. `flow-fix-review` when review rounds create issues.
-8. Accept the final `flow-validation-plan` when execution is done and review is clean.
-9. `flow-verify` before any completion or merge claim.
+3. `flow-initiative` when the demand needs multiple independently planned features.
+4. `flow-plan` for the PRD + TechSpec + task generation of one feature.
+5. Optionally accept the `preliminary` validation draft that `flow-plan` can offer right after validated tasks.
+6. `flow-run` or `flow-run-task` for implementation.
+7. `flow-sdd verify` before `flow-review`.
+8. `flow-fix-review` when review rounds create issues.
+9. Accept the final `flow-validation-plan` when execution is done and review is clean.
+10. `flow-verify` before any completion or merge claim.
 
 ## Codex example
 
@@ -65,6 +66,12 @@ Expected target:
 - `.claude/skills/`
 
 ## Which entry point to use
+
+Use `flow-initiative` when:
+
+- the demand has a shared outcome but needs multiple features
+- sequencing and dependencies between features need a roadmap
+- parent product or design context should be shared without replacing each feature's PRD and TechSpec
 
 Use `flow-plan` when:
 
@@ -96,9 +103,29 @@ Use `flow-run-task` when:
 
 Use these to keep the workflow consultable:
 
-- `flow-sdd status --feature <name>`
-- `flow-sdd next --feature <name>`
-- `flow-sdd verify --feature <name>`
+```bash
+npx flow-sdd status --project . --feature shopping-cart
+npx flow-sdd next --project . --feature shopping-cart
+npx flow-sdd verify --project . --feature shopping-cart
+npx flow-sdd status --project . --initiative commerce
+```
+
+For a nested feature, prefer its qualified ID:
+
+```bash
+npx flow-sdd status --project . --feature commerce/checkout
+npx flow-sdd verify --project . --feature commerce/checkout
+npx flow-sdd verify --project . --initiative commerce
+```
+
+Both layouts are supported in the same repository:
+
+```text
+tasks/<feature>/
+tasks/<initiative>/features/<feature>/
+```
+
+Existing features can remain flat. Use the nested layout only when initiative-level context and sequencing add value; no migration is required.
 
 ## Multi-project onboarding
 

@@ -51,7 +51,7 @@ It also checks:
 - missing workflow artifacts
 - mismatches between `_tasks.md` and `task_NN.md`
 - unresolved review issues
-- missing file references inside workflow artifacts
+- missing file references inside workflow artifacts when `workspace.validateCodePaths: true`
 - invalid multi-project ownership or missing configured projects
 
 ## `next` does not suggest the task I expected
@@ -72,6 +72,42 @@ npx flow-sdd projects --project . --feature <name>
 ```
 
 to inspect the blocking reason.
+
+## A feature name is ambiguous
+
+The same simple feature name can exist under more than one initiative. Use the qualified ID or the full path shown by the error:
+
+```bash
+npx flow-sdd status --project . --feature catalog/search
+npx flow-sdd status --project . --feature tasks/catalog/features/search
+```
+
+## An initiative returns no features
+
+Initiative names are case-sensitive and features must be direct children of `tasks/<initiative>/features/`. Confirm that each feature directory contains at least one recognized workflow artifact.
+
+## `verify` started checking missing code files
+
+Code and review file references are checked only when explicitly enabled:
+
+```yaml
+workspace:
+  validateCodePaths: true
+```
+
+Remove the key or set it to `false` to preserve the legacy behavior. Selector and `design_refs` safety checks remain active regardless of this flag.
+
+## A feature path was rejected
+
+Explicit feature paths must resolve to a recognized flat or nested feature inside `tasks/`. Paths that escape with `..`, point to another drive, resolve through a symlink outside `tasks/`, name a file, or target an empty directory are rejected.
+
+## Draft and canonical documents both exist
+
+`_prd.md` or `_techspec.md` is the last approved version. A matching `*.draft.md` is a pending update, not a stale file. Keep it while review is pending, paused, or rejected; promote it only after explicit approval and remove only that draft after rereading the canonical file successfully.
+
+## The parent initiative PRD is missing
+
+A nested feature can still be inspected, but the CLI warns when `_initiative_prd.md` is absent. Create it with `flow-initiative` when shared initiative context is expected, or keep the warning as an explicit project decision.
 
 ## Multi-project artifacts are being reported as missing
 

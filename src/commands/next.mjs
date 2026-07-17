@@ -10,6 +10,7 @@ export async function runNext({ options, context }) {
   const status = await collectWorkflowStatus({
     projectRoot,
     feature: options.feature,
+    initiative: options.initiative,
     config
   });
 
@@ -40,6 +41,7 @@ function buildPayload(projectRoot, loadedConfig, config, status) {
       ...base,
       mode: "feature",
       feature: {
+        ...serializeFeatureIdentity(status.feature),
         name: status.feature.name,
         directory: status.feature.directory,
         phase: status.feature.phase
@@ -57,6 +59,7 @@ function buildPayload(projectRoot, loadedConfig, config, status) {
       mode: "workspace",
       nextStep: status.nextStep,
       options: status.features.map((feature) => ({
+        ...serializeFeatureIdentity(feature),
         name: feature.name,
         mode: feature.mode,
         phase: feature.phase,
@@ -82,7 +85,7 @@ function renderHumanNext(payload, stdout) {
   stdout.write(`Workspace mode: ${payload.workspace.mode}\n`);
 
   if (payload.mode === "feature") {
-    stdout.write(`\nFeature: ${payload.feature.name}\n`);
+    stdout.write(`\nFeature: ${formatFeatureId(payload.feature)}\n`);
     stdout.write(`Directory: ${payload.feature.directory}\n`);
     stdout.write(`Phase: ${payload.feature.phase}\n`);
     stdout.write(`Next step: ${formatNextStep(payload.nextStep)}\n`);
@@ -115,12 +118,12 @@ function renderHumanNext(payload, stdout) {
     stdout.write(`\nRecommended next step: ${formatNextStep(payload.nextStep)}\n`);
     stdout.write("\nOptions\n");
     for (const option of payload.options) {
-      stdout.write(`- ${option.name}: ${option.phase} -> ${formatNextStep(option.nextStep)}\n`);
+      stdout.write(`- ${formatFeatureId(option)}: ${option.phase} -> ${formatNextStep(option.nextStep)}\n`);
       if (option.mode === "multi-project") {
         stdout.write(`  projects: ${option.projects.map((project) => `${project.name} [done ${project.counts.completed}, pending ${project.counts.pending}, blocked ${project.counts.blocked}]`).join("; ")}\n`);
       }
     }
-    stdout.write("Use --feature <name> to lock the recommendation to a single workflow.\n");
+    stdout.write("Use --feature <qualified-id> to lock the recommendation to a single workflow.\n");
     return;
   }
 
@@ -135,4 +138,16 @@ function formatNextStep(nextStep) {
     return `${nextStep.command} (${nextStep.reason})`;
   }
   return nextStep.reason;
+}
+
+function serializeFeatureIdentity(feature) {
+  return {
+    id: feature.id,
+    qualifiedId: feature.qualifiedId,
+    initiative: feature.initiative
+  };
+}
+
+function formatFeatureId(feature) {
+  return feature.qualifiedId ?? feature.id ?? feature.name;
 }

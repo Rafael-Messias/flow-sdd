@@ -13,5 +13,6 @@ Thumbs.db
 .gemini/
 .cursor/
 .playwright-mcp/
+.temp/
 
 flow.config.yaml

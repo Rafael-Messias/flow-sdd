@@ -9,14 +9,20 @@ Valide arquivos `task_*.md` diretamente pelo conteúdo, sem delegar para o CLI.
 
 ## Entradas
 
-- Nome da funcionalidade que identifica `tasks/<nome>/`; ou
+- Nome simples da funcionalidade;
+- ID qualificado `initiative/feature`; ou
 - Caminho explícito do diretório de tarefas.
 
 Resolução:
 
-1. Se houver caminho explícito, use-o.
-2. Senão, procure `tasks/<nome>/`.
-3. Se não existir, pare e reporte o diretório ausente.
+1. Se houver caminho explícito, aceite somente `tasks/<feature>/` ou `tasks/<initiative>/features/<feature>/` e use o diretório resolvido.
+2. Se houver ID qualificado, resolva `tasks/<initiative>/features/<feature>/`.
+3. Para nome simples, procure em `tasks/<feature>/` e `tasks/*/features/<feature>/`.
+4. Se o nome simples tiver mais de um resultado, liste os IDs qualificados e peça ID ou path; não escolha por heurística.
+5. Se não existir, pare e reporte o seletor sem criar outro diretório.
+6. Para nested, leia os arquivos Markdown diretamente em `tasks/<initiative>/` como contexto de validação.
+
+Toda correção deve permanecer no diretório resolvido da feature. Não corrija um flat homônimo nem escreva no diretório da iniciativa.
 
 ## Fluxo
 
@@ -54,28 +60,38 @@ Resolução:
      - `project` deve existir em `flow.config.yaml`;
      - `repository` e `area` são recomendados; se faltarem, corrija quando houver evidência clara, senão reporte.
 
-7. Valide título contra H1.
+7. Valide metadados opcionais quando presentes.
+   - A ausência de `initiative`, `feature`, `workstream`, `owner_team`, `external_issue` ou `design_refs` é válida e não deve ser corrigida.
+   - Cada string presente deve ter conteúdo após `trim`.
+   - Em nested, `initiative` deve corresponder ao diretório pai; `feature` deve corresponder ao nome do diretório resolvido. Em flat, `feature` também deve corresponder ao diretório e `initiative` não pode inventar um pai.
+   - `workstream` e `owner_team` não têm enum global; valide apenas que sejam strings não vazias.
+   - `external_issue` pode ser URL ou identificador da convenção local; não consulte rede nem imponha fornecedor.
+   - `design_refs` deve ser lista de strings não vazias. Aceite URL HTTP(S) sem verificar existência; para path local, exija caminho relativo seguro, contido no workspace e existente.
+
+8. Valide título contra H1.
    - Encontre o primeiro cabeçalho `# ...` no corpo.
    - Remova prefixos do H1 como `Tarefa N:`, `Tarefa N -`, `Task N:` ou `Task N -`.
    - O `title` do frontmatter deve corresponder ao H1 normalizado.
    - Se houver divergência, corrija preferindo o título humano do H1, salvo quando ele for claramente placeholder.
 
-8. Valide dependências.
+9. Valide dependências.
    - Cada dependência deve referenciar uma tarefa existente pelo id sem extensão, por exemplo `task_02`.
    - Não permita dependência em si mesma.
    - Não permita dependências circulares diretas ou transitivas.
    - Dependências devem apontar para tarefas anteriores quando a numeração representar ordem de execução.
-   - Dependências cross-project são permitidas, mas devem continuar coerentes com `_tasks.md`.
+   - Dependências cross-project são permitidas apenas quando as duas tasks pertencem à mesma feature resolvida e devem continuar coerentes com `_tasks.md`.
+   - Não resolva dependência contra task de outra feature; dependências entre features pertencem ao roadmap da iniciativa.
 
-9. Valide numeração e lista mestre.
+10. Valide numeração e lista mestre.
    - Arquivos devem usar zero à esquerda: `task_01.md`, `task_02.md` etc.
    - A sequência deve ser contínua, sem buracos.
    - `_tasks.md`, quando existir, deve listar os mesmos ids, projetos, status, complexidades e dependências dos arquivos individuais.
    - Em single-project, aceite tabela `| # | ... |`.
    - Em multi-project, aceite tabela `| ID | Projeto | ... |`.
 
-10. Corrija e revalide.
+11. Corrija e revalide.
    - Corrija problemas estruturais de frontmatter, título, tipo, status, complexidade, dependências e lista mestre.
+   - Corrija metadados opcionais inválidos somente quando houver evidência inequívoca; não adicione campos ausentes.
    - Se uma correção exigir decisão de produto ou arquitetura, pare e pergunte.
    - Releia os arquivos após corrigir e repita a validação do zero.
    - Não conclua até não haver problemas.

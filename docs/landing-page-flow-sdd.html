@@ -360,17 +360,18 @@
         <h1>Turn feature work into a governed delivery flow.</h1>
         <p>
           <strong>flow-sdd</strong> is an installable npm package that brings a structured
-          <strong>PRD -> TechSpec -> Tasks -> Review -> Validation</strong> workflow into real repositories.
+          <strong>Initiative -> PRD -> TechSpec -> Tasks -> Review -> Validation</strong> workflow into real repositories.
           It works for single-project delivery and for multi-project features that span APIs, workers,
           frontends, databases, and supporting services.
         </p>
         <div class="cta-row">
           <a class="btn primary" href="https://www.npmjs.com/package/flow-sdd" target="_blank" rel="noreferrer">View npm package</a>
-          <a class="btn" href="https://github.com/&lt;your-org&gt;/flow-sdd" target="_blank" rel="noreferrer">GitHub repository</a>
+          <a class="btn" href="https://github.com/Rafael-Messias/flow-sdd" target="_blank" rel="noreferrer">GitHub repository</a>
         </div>
         <div class="signal-row">
           <div class="signal">installable npm package</div>
           <div class="signal">single + multi-project</div>
+          <div class="signal">flat + nested features</div>
           <div class="signal">Codex + Claude + custom targets</div>
           <div class="signal">task-aware CLI introspection</div>
         </div>
@@ -391,6 +392,12 @@ Workspace mode: single
 Feature: shopping-cart
 Phase: ready-to-run
 Next step: flow-run-task shopping-cart task_02
+
+<span style="color:#6ee7b7">$</span> npx flow-sdd status --project . --feature commerce/checkout
+
+Feature: commerce/checkout
+Initiative: commerce
+Phase: ready-to-run
 
 <span style="color:#6ee7b7">$</span> npx flow-sdd status --project . --feature billing-orchestration
 
@@ -433,7 +440,8 @@ Projects:
         <h3>Artifact chain</h3>
         <h2>Designed around SDD, not ad hoc prompts</h2>
         <div class="code-block">
-          <pre>Explore
+          <pre>Initiative
+  -> Explore
   -> PRD
   -> TechSpec
   -> Tasks
@@ -546,8 +554,8 @@ npx flow-sdd init --project . --tools codex,claude --profile strict</pre>
     </section>
 
     <div class="footer panel">
-      <strong>Note:</strong> the GitHub link in this file is a placeholder.
-      Replace <code>https://github.com/&lt;your-org&gt;/flow-sdd</code> with the final repository URL before publishing.
+      <strong>Repository:</strong>
+      <a href="https://github.com/Rafael-Messias/flow-sdd" target="_blank" rel="noreferrer">Rafael-Messias/flow-sdd</a>
     </div>
   </div>
 </body>

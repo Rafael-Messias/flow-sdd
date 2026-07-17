@@ -1,15 +1,15 @@
 {
   "name": "flow-sdd",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Installable flow-* skills package with project-local sync for Codex and Claude style workflows.",
   "author": "Rafael Messias",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Rafael-Messias/flow-skills.git"
+    "url": "git+https://github.com/Rafael-Messias/flow-sdd.git"
   },
-  "homepage": "https://github.com/Rafael-Messias/flow-skills#readme",
+  "homepage": "https://github.com/Rafael-Messias/flow-sdd#readme",
   "bugs": {
-    "url": "https://github.com/Rafael-Messias/flow-skills/issues"
+    "url": "https://github.com/Rafael-Messias/flow-sdd/issues"
   },
   "type": "module",
   "bin": {

@@ -14,6 +14,23 @@ const ADR_FILE_PATTERN = /^adr-\d+\.md$/i;
 const VALIDATION_SCENARIO_PATTERN = /^_validation_scenarios_.+\.md$/i;
 const PRELIMINARY_VALIDATION_SCENARIO_PATTERN = /^_validation_scenarios_.+\.preliminary\.md$/i;
 const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+const FEATURE_ARTIFACT_FILES = new Set([
+  "_idea.md",
+  "_prd.md",
+  "_techspec.md",
+  "_tasks.md",
+  "_impact-map.md",
+  "_contracts.md",
+  "_release-plan.md",
+  "_rollback-plan.md",
+  "_test_plan.md",
+  "_test_plan.preliminary.md",
+  "_validation_evidence_report.md",
+  "_validation_evidence_report.preliminary.md"
+]);
+const KNOWN_PATH_EXTENSION_PATTERN = /\.(?:[cm]?[jt]s|[jt]sx|json|ya?ml|md|cs|fsx?|java|kt|kts|go|rs|py|rb|php|swift|c|cc|cpp|h|hpp|sql|sh|bash|zsh|ps1|html|css|scss|sass|less|vue|svelte|proto|graphql|gql|xml|toml|ini|env|gradle|csproj|sln)$/i;
+const URI_SCHEME_PATTERN = /^[a-z][a-z\d+.-]*:/i;
+const UNSAFE_REFERENCE_META_PATTERN = /[*?\[\]{}<>|]/;
 const PHASE_PRIORITY = new Map([
   ["blocked", 0],
   ["review-fixes", 1],
@@ -30,13 +47,17 @@ const PHASE_PRIORITY = new Map([
 const INTEGRATION_PROJECT_TYPES = new Set(["api", "worker", "service", "backend"]);
 const DATABASE_HINTS = ["database", "db", "migration", "schema", "sql"];
 
-export async function collectWorkflowStatus({ projectRoot, feature, config = {} }) {
+export async function collectWorkflowStatus({ projectRoot, feature, initiative, config = {} }) {
   const workspace = resolveWorkspace(config, projectRoot);
   const workflowRoots = await discoverWorkflowRoots(projectRoot);
-  const features = await collectFeatures(workflowRoots, projectRoot, workspace);
+  const discoveredFeatures = await collectFeatures(workflowRoots, projectRoot, workspace);
+  const initiativeFilter = normalizeOptionalString(initiative);
 
   if (feature) {
-    const selectedFeature = await resolveFeature(features, projectRoot, feature, workspace);
+    const selectedFeature = await resolveFeature(discoveredFeatures, projectRoot, feature);
+    if (initiativeFilter && selectedFeature.initiative !== initiativeFilter) {
+      throw new Error(`Feature '${selectedFeature.qualifiedId}' does not belong to initiative '${initiativeFilter}'.`);
+    }
     return {
       mode: "feature",
       workspace: serializeWorkspace(workspace),
@@ -44,6 +65,10 @@ export async function collectWorkflowStatus({ projectRoot, feature, config = {} 
       feature: selectedFeature
     };
   }
+
+  const features = initiativeFilter
+    ? discoveredFeatures.filter((item) => item.initiative === initiativeFilter)
+    : discoveredFeatures;
 
   if (features.length === 0) {
     return {
@@ -74,7 +99,7 @@ export async function collectWorkflowStatus({ projectRoot, feature, config = {} 
     features,
     nextStep: {
       ...features[0].nextStep,
-      reason: `Multiple workflow features were found. Start with ${features[0].name} because it is in phase ${features[0].phase}.`
+      reason: `Multiple workflow features were found. Start with ${features[0].qualifiedId} because it is in phase ${features[0].phase}.`
     }
   };
 }
@@ -107,35 +132,76 @@ async function collectFeatures(workflowRoots, projectRoot, workspace) {
       }
 
       const featureDir = path.join(workflowRoot.path, entry.name);
-      if (!(await looksLikeFeatureDirectory(featureDir))) {
+      if (await looksLikeFeatureDirectory(featureDir)) {
+        features.push(await inspectFeatureDirectory(featureDir, workflowRoot, projectRoot, workspace));
+      }
+
+      const nestedRoot = path.join(featureDir, "features");
+      if (!(await isDirectoryWithoutFollowingSymlink(nestedRoot))) {
         continue;
       }
-      features.push(await inspectFeatureDirectory(featureDir, workflowRoot, projectRoot, workspace));
+
+      const parentDocuments = await inspectParentDocuments(featureDir);
+      const nestedEntries = await fs.readdir(nestedRoot, { withFileTypes: true });
+      for (const nestedEntry of nestedEntries) {
+        if (!nestedEntry.isDirectory()) {
+          continue;
+        }
+
+        const nestedFeatureDir = path.join(nestedRoot, nestedEntry.name);
+        if (!(await looksLikeFeatureDirectory(nestedFeatureDir))) {
+          continue;
+        }
+
+        features.push(await inspectFeatureDirectory(
+          nestedFeatureDir,
+          workflowRoot,
+          projectRoot,
+          workspace,
+          {
+            initiative: entry.name,
+            parentDocuments
+          }
+        ));
+      }
     }
   }
 
   return features.sort(compareFeatures);
 }
 
-async function resolveFeature(features, projectRoot, feature, workspace) {
-  const directPath = path.resolve(projectRoot, feature);
-  if (await pathExists(directPath)) {
-    return inspectFeatureDirectory(directPath, deriveWorkflowRootFromPath(projectRoot, directPath), projectRoot, workspace);
+async function resolveFeature(features, projectRoot, feature) {
+  const directMatch = await resolveExplicitFeaturePath(features, projectRoot, feature);
+  if (directMatch) {
+    return directMatch;
   }
 
-  const matches = features.filter((item) => item.name === feature);
+  const normalizedSelector = normalizeFeatureSelector(feature);
+  const qualifiedMatch = features.find((item) => item.qualifiedId === normalizedSelector);
+  if (qualifiedMatch) {
+    return qualifiedMatch;
+  }
+
+  const matches = features.filter((item) => item.name === normalizedSelector);
   if (matches.length === 1) {
     return matches[0];
   }
 
   if (matches.length > 1) {
-    throw new Error(`Feature '${feature}' is ambiguous across workflow roots. Use a path instead.`);
+    const qualifiedIds = matches.map((item) => item.qualifiedId).sort((left, right) => left.localeCompare(right));
+    throw new Error(`Feature '${feature}' is ambiguous. Use a qualified id or path: ${qualifiedIds.join(", ")}.`);
   }
 
   throw new Error(`Feature '${feature}' was not found under tasks/.`);
 }
 
-async function inspectFeatureDirectory(featureDir, workflowRoot, projectRoot, workspace) {
+async function inspectFeatureDirectory(
+  featureDir,
+  workflowRoot,
+  projectRoot,
+  workspace,
+  { initiative = null, parentDocuments = [] } = {}
+) {
   const entries = await fs.readdir(featureDir, { withFileTypes: true });
   const files = entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
   const directories = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
@@ -145,7 +211,16 @@ async function inspectFeatureDirectory(featureDir, workflowRoot, projectRoot, wo
 
   const taskFiles = files.filter((fileName) => TASK_FILE_PATTERN.test(fileName)).sort();
   const taskSummaries = await Promise.all(
-    taskFiles.map((fileName) => inspectTaskFile(path.join(featureDir, fileName), fileName, workspace))
+    taskFiles.map((fileName) => inspectTaskFile(
+      path.join(featureDir, fileName),
+      fileName,
+      workspace,
+      {
+        projectRoot,
+        initiative,
+        featureName: path.basename(featureDir)
+      }
+    ))
   );
   const analyzedTasks = analyzeTaskGraph(taskSummaries, workspace);
   const reviewDirectories = directories
@@ -170,8 +245,16 @@ async function inspectFeatureDirectory(featureDir, workflowRoot, projectRoot, wo
     ? await countFiles(path.join(featureDir, "memory"))
     : 0;
 
+  const name = path.basename(featureDir);
+  const qualifiedId = initiative ? `${initiative}/${name}` : name;
+  const initiativePrdPresent = parentDocuments.some((document) => document.kind === "initiative-prd");
   const summary = {
-    name: path.basename(featureDir),
+    name,
+    id: qualifiedId,
+    qualifiedId,
+    initiative,
+    parentDocuments,
+    initiativePrdPresent,
     mode: workspace.mode,
     directory: featureDir,
     workflowRoot: workflowRoot.label,
@@ -237,50 +320,207 @@ async function looksLikeFeatureDirectory(featureDir) {
       return entry.name === "adrs" || entry.name === "memory" || REVIEW_DIR_PATTERN.test(entry.name);
     }
 
-    return [
-      "_idea.md",
-      "_prd.md",
-      "_techspec.md",
-      "_tasks.md",
-      "_impact-map.md",
-      "_contracts.md",
-      "_release-plan.md",
-      "_rollback-plan.md",
-      "_test_plan.md",
-      "_test_plan.preliminary.md",
-      "_validation_evidence_report.md",
-      "_validation_evidence_report.preliminary.md"
-    ].includes(entry.name) || TASK_FILE_PATTERN.test(entry.name) || VALIDATION_SCENARIO_PATTERN.test(entry.name);
+    return FEATURE_ARTIFACT_FILES.has(entry.name)
+      || TASK_FILE_PATTERN.test(entry.name)
+      || VALIDATION_SCENARIO_PATTERN.test(entry.name);
   });
 }
 
-async function inspectTaskFile(filePath, name, workspace) {
+async function resolveExplicitFeaturePath(features, projectRoot, selector) {
+  const directPath = path.resolve(projectRoot, normalizeSelectorPath(selector));
+  const candidateRealPath = await tryRealpath(directPath);
+  if (!candidateRealPath) {
+    return null;
+  }
+
+  const tasksRealPath = await tryRealpath(path.join(projectRoot, "tasks"));
+  if (!tasksRealPath || !isWithin(tasksRealPath, candidateRealPath)) {
+    throw new Error("Feature path must stay inside tasks/.");
+  }
+
+  const candidateStats = await fs.stat(candidateRealPath);
+  if (!candidateStats.isDirectory()) {
+    throw new Error("Feature path must point to a workflow directory inside tasks/.");
+  }
+
+  for (const item of features) {
+    const featureRealPath = await tryRealpath(item.directory);
+    if (featureRealPath && samePath(featureRealPath, candidateRealPath)) {
+      return item;
+    }
+  }
+
+  throw new Error("Feature path does not match a supported flat or nested layout with workflow artifacts.");
+}
+
+function normalizeFeatureSelector(selector) {
+  const normalized = String(selector)
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^\.\//, "")
+    .replace(/\/+$/g, "");
+  const parts = normalized.split("/").filter(Boolean);
+
+  if (parts.length === 2 && parts[0] === "tasks") {
+    return parts[1];
+  }
+  if (parts.length === 4 && parts[0] === "tasks" && parts[2] === "features") {
+    return `${parts[1]}/${parts[3]}`;
+  }
+
+  return normalized;
+}
+
+function normalizeSelectorPath(selector) {
+  const value = String(selector).trim();
+  return path.sep === "/" ? value.replace(/\\/g, "/") : value.replace(/\//g, "\\");
+}
+
+async function inspectParentDocuments(initiativeDir) {
+  const entries = await fs.readdir(initiativeDir, { withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".md"))
+    .map((entry) => ({
+      kind: entry.name.toLowerCase() === "_initiative_prd.md" ? "initiative-prd" : "initiative-document",
+      path: path.join(initiativeDir, entry.name)
+    }))
+    .sort((left, right) => left.path.localeCompare(right.path));
+}
+
+async function isDirectoryWithoutFollowingSymlink(directoryPath) {
+  try {
+    return (await fs.lstat(directoryPath)).isDirectory();
+  } catch (error) {
+    if (isMissingPathError(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+async function inspectTaskFile(filePath, name, workspace, featureContext) {
   const contents = await fs.readFile(filePath, "utf8");
   const frontmatter = parseFrontmatter(contents);
-  const rawStatus = typeof frontmatter.data?.status === "string" ? frontmatter.data.status : null;
-  const rawProject = normalizeOptionalString(frontmatter.data?.project);
-  const rawRepository = normalizeOptionalString(frontmatter.data?.repository);
+  const data = frontmatter.data && typeof frontmatter.data === "object" && !Array.isArray(frontmatter.data)
+    ? frontmatter.data
+    : {};
+  const metadataErrors = [];
+  const rawStatus = typeof data.status === "string" ? data.status : null;
+  const rawProject = normalizeOptionalString(data.project);
+  const rawRepository = normalizeOptionalString(data.repository);
+  const taskInitiative = readOptionalMetadataString(data, "initiative", metadataErrors);
+  const taskFeature = readOptionalMetadataString(data, "feature", metadataErrors);
+  const workstream = readOptionalMetadataString(data, "workstream", metadataErrors);
+  const ownerTeam = readOptionalMetadataString(data, "owner_team", metadataErrors);
+  const externalIssue = readOptionalMetadataString(data, "external_issue", metadataErrors);
+  const designRefs = await inspectDesignRefs(data, featureContext.projectRoot, metadataErrors);
+
+  if (featureContext.initiative && taskInitiative && taskInitiative !== featureContext.initiative) {
+    metadataErrors.push(`initiative '${taskInitiative}' does not match parent initiative '${featureContext.initiative}'`);
+  }
+  if (taskFeature && taskFeature !== featureContext.featureName) {
+    metadataErrors.push(`feature '${taskFeature}' does not match feature directory '${featureContext.featureName}'`);
+  }
+
   const resolvedProject = resolveTaskProject({
     workspace,
     projectName: rawProject,
     repository: rawRepository
   });
+  const errors = [frontmatter.error, ...metadataErrors].filter(Boolean);
 
   return {
-    id: normalizeTaskId(frontmatter.data?.id ?? name.replace(/\.md$/i, "")),
+    id: normalizeTaskId(data.id ?? name.replace(/\.md$/i, "")),
     name,
     path: filePath,
     status: normalizeTaskStatus(rawStatus),
-    title: normalizeOptionalString(frontmatter.data?.title),
-    complexity: normalizeOptionalString(frontmatter.data?.complexity)?.toLowerCase() ?? null,
-    dependencies: normalizeDependencies(frontmatter.data?.dependencies),
+    title: normalizeOptionalString(data.title),
+    complexity: normalizeOptionalString(data.complexity)?.toLowerCase() ?? null,
+    dependencies: normalizeDependencies(data.dependencies),
     project: resolvedProject,
     repository: rawRepository,
-    area: normalizeOptionalString(frontmatter.data?.area)?.toLowerCase() ?? null,
-    type: normalizeOptionalString(frontmatter.data?.type)?.toLowerCase() ?? null,
+    area: normalizeOptionalString(data.area)?.toLowerCase() ?? null,
+    type: normalizeOptionalString(data.type)?.toLowerCase() ?? null,
+    initiative: taskInitiative,
+    feature: taskFeature,
+    workstream,
+    owner_team: ownerTeam,
+    external_issue: externalIssue,
+    design_refs: designRefs,
+    metadataErrors,
     referencedPaths: parseTaskReferencedPaths(contents),
-    error: frontmatter.error
+    error: errors.length > 0 ? errors.join("; ") : null
   };
+}
+
+function readOptionalMetadataString(data, key, errors) {
+  if (!Object.hasOwn(data, key)) {
+    return null;
+  }
+
+  if (typeof data[key] !== "string" || !data[key].trim()) {
+    errors.push(`${key} must be a non-empty string when present`);
+    return null;
+  }
+
+  return data[key].trim();
+}
+
+async function inspectDesignRefs(data, projectRoot, errors) {
+  if (!Object.hasOwn(data, "design_refs")) {
+    return [];
+  }
+  if (!Array.isArray(data.design_refs)) {
+    errors.push("design_refs must be an array of non-empty strings when present");
+    return [];
+  }
+
+  const designRefs = [];
+  for (const rawReference of data.design_refs) {
+    if (typeof rawReference !== "string" || !rawReference.trim()) {
+      errors.push("design_refs entries must be non-empty strings");
+      continue;
+    }
+
+    const reference = rawReference.trim();
+    designRefs.push(reference);
+    if (isHttpUrl(reference)) {
+      continue;
+    }
+    if (URI_SCHEME_PATTERN.test(reference)) {
+      errors.push(`design_refs entry '${reference}' must use HTTP(S) or a workspace-relative path`);
+      continue;
+    }
+
+    const pathError = await validateWorkspaceLocalReference(projectRoot, reference);
+    if (pathError) {
+      errors.push(`design_refs entry '${reference}' ${pathError}`);
+    }
+  }
+
+  return designRefs;
+}
+
+async function validateWorkspaceLocalReference(projectRoot, reference) {
+  if (isAbsoluteOnAnyPlatform(reference) || hasTraversalSegment(reference)) {
+    return "must be a safe relative path inside the workspace";
+  }
+
+  const candidatePath = resolvePortableRelativePath(projectRoot, reference);
+  if (!isWithin(projectRoot, candidatePath)) {
+    return "must stay inside the workspace";
+  }
+
+  const projectRealPath = await tryRealpath(projectRoot);
+  const candidateRealPath = await tryRealpath(candidatePath);
+  if (!candidateRealPath) {
+    return "does not exist inside the workspace";
+  }
+  if (!projectRealPath || !isWithin(projectRealPath, candidateRealPath)) {
+    return "must not escape the workspace through a symlink";
+  }
+
+  return null;
 }
 
 async function inspectReviewDirectory(reviewDir, name) {
@@ -533,6 +773,7 @@ function analyzeTaskGraph(taskSummaries, workspace) {
       projectSummaries.set(projectKey, {
         name: task.project.name,
         configured: task.project.configured,
+        path: task.project.path,
         type: task.project.type,
         stack: task.project.stack,
         repository: task.project.repository,
@@ -919,6 +1160,10 @@ function deriveBlockers(summary) {
 function deriveWarnings(summary) {
   const warnings = [];
 
+  if (summary.initiative && !summary.initiativePrdPresent) {
+    warnings.push(`Parent initiative '${summary.initiative}' is missing _initiative_prd.md.`);
+  }
+
   for (const relation of summary.projects.crossProjectDependencies) {
     warnings.push(`${relation.taskId} (${relation.taskProject}) depends on ${relation.dependencyId} (${relation.dependencyProject}).`);
   }
@@ -944,21 +1189,22 @@ function deriveWarnings(summary) {
 
 function deriveNextStep(summary) {
   const nextTask = pickNextExecutableTask(summary);
+  const featureId = summary.qualifiedId;
 
   switch (summary.phase) {
     case "needs-prd":
       return {
-        command: `flow-plan ${summary.name}`,
+        command: `flow-plan ${featureId}`,
         reason: "The workflow has not produced a PRD yet."
       };
     case "needs-techspec":
       return {
-        command: `flow-techspec ${summary.name}`,
+        command: `flow-techspec ${featureId}`,
         reason: "A PRD exists, but the TechSpec is missing."
       };
     case "needs-tasks":
       return {
-        command: `flow-tasks ${summary.name}`,
+        command: `flow-tasks ${featureId}`,
         reason: "Planning is missing the executable task breakdown."
       };
     case "blocked":
@@ -970,7 +1216,7 @@ function deriveNextStep(summary) {
     case "executing":
       if (nextTask) {
         return {
-          command: `flow-run-task ${summary.name} ${nextTask.id}`,
+          command: `flow-run-task ${featureId} ${nextTask.id}`,
           reason: buildNextTaskReason(nextTask),
           task: serializeTaskPointer(nextTask)
         };
@@ -987,17 +1233,17 @@ function deriveNextStep(summary) {
       };
     case "review-fixes":
       return {
-        command: `flow-fix-review ${summary.name}`,
+        command: `flow-fix-review ${featureId}`,
         reason: "There are unresolved issues in the review rounds."
       };
     case "ready-for-review":
       return {
-        command: `flow-review ${summary.name}`,
+        command: `flow-review ${featureId}`,
         reason: "All tracked tasks are completed and no review round exists yet."
       };
     case "ready-for-validation":
       return {
-        command: `flow-validation-plan ${summary.name}`,
+        command: `flow-validation-plan ${featureId}`,
         reason: hasPreliminaryValidationArtifacts(summary.validation)
           ? "A preliminary validation draft exists, but final validation artifacts are still missing after execution/review."
           : "Execution and review are done, but validation artifacts are still missing."
@@ -1079,26 +1325,39 @@ function normalizeDependencies(rawDependencies) {
 
 function parseTaskReferencedPaths(contents) {
   const references = new Set();
-  const matches = contents.matchAll(/- `([^`]+)`/g);
+  const lines = contents.split(/\r?\n/);
 
-  for (const match of matches) {
-    const candidate = match[1].trim();
-    if (
-      !candidate
-      || candidate.startsWith("caminho/")
-      || candidate.startsWith("path/")
-      || candidate.includes("[")
-      || candidate.includes("]")
-      || candidate.includes("<")
-      || candidate.includes(">")
-    ) {
+  for (const line of lines) {
+    if (!/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)) {
       continue;
     }
 
-    references.add(candidate);
+    for (const match of line.matchAll(/`([^`]+)`/g)) {
+      const candidate = match[1].trim();
+      if (!isConservativeFileReference(candidate)) {
+        continue;
+      }
+
+      references.add(candidate);
+    }
   }
 
   return [...references].sort();
+}
+
+function isConservativeFileReference(candidate) {
+  if (
+    !candidate
+    || (URI_SCHEME_PATTERN.test(candidate) && !isAbsoluteOnAnyPlatform(candidate))
+    || UNSAFE_REFERENCE_META_PATTERN.test(candidate)
+    || candidate.includes("...")
+    || /^(?:caminho|path)(?:[\\/]|$)/i.test(candidate)
+    || /^(?:your|placeholder)[-_]/i.test(candidate)
+  ) {
+    return false;
+  }
+
+  return /[\\/]/.test(candidate) || KNOWN_PATH_EXTENSION_PATTERN.test(candidate);
 }
 
 function parseDependencyCell(value) {
@@ -1188,28 +1447,8 @@ function serializeWorkflowRoot(workflowRoot) {
 function serializeWorkspace(workspace) {
   return {
     mode: workspace.mode,
+    validateCodePaths: workspace.validateCodePaths,
     projects: workspace.projectNames.map((name) => workspace.projects[name])
-  };
-}
-
-function deriveWorkflowRootFromPath(projectRoot, featureDir) {
-  const relativePath = path.relative(projectRoot, featureDir);
-  const normalizedPath = relativePath.split(path.sep).join("/");
-
-  for (const spec of WORKFLOW_ROOT_SPECS) {
-    const prefix = spec.parts.join("/");
-    if (normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`)) {
-      return {
-        ...spec,
-        path: path.join(projectRoot, ...spec.parts)
-      };
-    }
-  }
-
-  return {
-    kind: "custom",
-    label: path.dirname(normalizedPath) || ".",
-    path: path.dirname(featureDir)
   };
 }
 
@@ -1221,7 +1460,7 @@ function compareFeatures(left, right) {
     return leftPriority - rightPriority;
   }
 
-  return left.name.localeCompare(right.name);
+  return left.qualifiedId.localeCompare(right.qualifiedId);
 }
 
 function compareTaskIds(left, right) {
@@ -1236,4 +1475,49 @@ async function countMatchingFiles(directoryPath, pattern) {
 async function countFiles(directoryPath) {
   const entries = await fs.readdir(directoryPath, { withFileTypes: true });
   return entries.filter((entry) => entry.isFile()).length;
+}
+
+function isHttpUrl(value) {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function isAbsoluteOnAnyPlatform(value) {
+  return path.isAbsolute(value) || path.posix.isAbsolute(value) || path.win32.isAbsolute(value);
+}
+
+function hasTraversalSegment(value) {
+  return value.split(/[\\/]+/).includes("..");
+}
+
+function resolvePortableRelativePath(root, value) {
+  return path.resolve(root, ...value.split(/[\\/]+/));
+}
+
+function isWithin(root, candidate) {
+  const relativePath = path.relative(root, candidate);
+  return relativePath === "" || (!relativePath.startsWith(`..${path.sep}`) && relativePath !== ".." && !path.isAbsolute(relativePath));
+}
+
+function samePath(left, right) {
+  return path.relative(left, right) === "";
+}
+
+async function tryRealpath(targetPath) {
+  try {
+    return await fs.realpath(targetPath);
+  } catch (error) {
+    if (isMissingPathError(error)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+function isMissingPathError(error) {
+  return error?.code === "ENOENT" || error?.code === "ENOTDIR";
 }

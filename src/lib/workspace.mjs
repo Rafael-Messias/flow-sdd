@@ -2,10 +2,12 @@ import path from "node:path";
 
 export function resolveWorkspace(config, projectRoot) {
   const workspaceMode = config?.workspace?.mode === "multi-project" ? "multi-project" : "single";
+  const validateCodePaths = config?.workspace?.validateCodePaths === true;
 
   if (workspaceMode !== "multi-project") {
     return {
       mode: "single",
+      validateCodePaths,
       root: projectRoot,
       projects: {
         default: {
@@ -40,6 +42,7 @@ export function resolveWorkspace(config, projectRoot) {
 
   return {
     mode: "multi-project",
+    validateCodePaths,
     root: projectRoot,
     projects,
     projectNames: Object.keys(projects).sort()

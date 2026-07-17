@@ -1,6 +1,6 @@
 ---
 name: flow-fix-review
-description: Executa remediacao de revisao de PR usando arquivos de rodada existentes em tasks/NAME/reviews-NNN/, sem depender de CLI externo. Use para resolver issues de review a partir de nome da feature, diretorio do PRD ou diretorio reviews-NNN, atualizar markdowns, implementar correcoes e verificar resultado. Nao use para executar tarefas de PRD, buscar revisoes ou trabalho generico sem arquivos de issue.
+description: Executa remediacao de revisao de PR usando arquivos de rodada existentes no diretorio resolvido de uma feature, sem depender de CLI externo. Use para resolver issues de review a partir de nome, ID qualificado, diretorio da feature ou diretorio reviews-NNN, atualizar markdowns, implementar correcoes e verificar resultado. Nao use para executar tarefas de PRD, buscar revisoes ou trabalho generico sem arquivos de issue.
 ---
 
 # Corrigir Reviews
@@ -11,10 +11,10 @@ Execute o fluxo de remediacao em sequencia rigida. Os arquivos de revisao ja exi
 
 Aceite uma destas formas:
 
-- Nome da feature: `sprint-c-backend-admin-branding-governanca`.
-- Diretorio do PRD: `tasks/<name>/`.
-- Diretorio da rodada: `tasks/<name>/reviews-NNN/`.
-- Arquivos de issue explicitos: `tasks/<name>/reviews-NNN/issue_001.md ...`.
+- Nome simples da feature: `<feature>`.
+- ID qualificado: `<initiative>/<feature>`.
+- Diretorio da feature: `tasks/<feature>/` ou `tasks/<initiative>/features/<feature>/`.
+- Diretorio da rodada ou arquivos de issue explicitos dentro de um desses diretorios.
 
 Entradas opcionais:
 
@@ -22,14 +22,24 @@ Entradas opcionais:
 - Escopo adicional de arquivos. Use apenas para complementar os `file:` das issues.
 - Comando de verificacao preferido. Se ausente, derive do repo e dos arquivos alterados.
 
+## Resolucao da Feature
+
+1. Para path explicito de feature, rodada ou issue, derive e valide um unico diretorio de feature em `tasks/<feature>/` ou `tasks/<initiative>/features/<feature>/`.
+2. Para ID qualificado `initiative/feature`, resolva o diretorio nested correspondente.
+3. Para nome simples, procure nos layouts flat e nested. Em mais de um match, liste os IDs qualificados e peca ID ou path; nao selecione a rodada ate eliminar a ambiguidade.
+4. Em nested, leia os arquivos Markdown diretamente em `tasks/<initiative>/` antes de triar as issues.
+5. Leia e atualize `reviews-NNN/`, issues e `_meta.md` somente no diretorio resolvido. Nunca use a iniciativa ou um flat homonimo como destino.
+
+As correcoes de codigo seguem os arquivos indicados pelas issues; a restricao de destino aplica-se aos artefatos de review e tracking.
+
 ## Fluxo
 
 1. Resolva o contexto da rodada.
-   - Se a entrada for nome, use `tasks/<name>/`.
-   - Se a entrada for diretorio de PRD, use esse diretorio.
-   - Se a entrada for `reviews-NNN/`, derive o PRD do diretorio pai.
+   - Aplique a precedencia de path explicito, ID qualificado e nome simples definida acima.
+   - Se a entrada for `reviews-NNN/` ou issue, derive o diretorio da feature sem perder a qualificacao.
    - Verifique que o diretorio do PRD existe.
    - Leia `_prd.md`, `_techspec.md`, `_tasks.md` e `adrs/` quando existirem.
+   - Em nested, leia o contexto pai e trate-o como restricao adicional, nao como substituto dos artefatos locais.
    - Liste rodadas `reviews-NNN/` existentes.
    - Se a rodada foi informada, use-a.
    - Se a rodada nao foi informada, escolha a rodada mais recente que tenha `issue_*.md` com `status: pending` ou `status: valid`.
@@ -84,6 +94,7 @@ Entradas opcionais:
    - Recalcule `Total`, `Resolvidas` e `Nao resolvidas` a partir dos `issue_*.md` da rodada.
    - Preserve `provider`, `pr`, `round` e `created_at`.
    - Mantenha YAML parseavel.
+   - Grave somente o `_meta.md` da rodada selecionada dentro do diretorio resolvido.
 
 9. Commit ou diff.
    - Padrao: nao criar commit.

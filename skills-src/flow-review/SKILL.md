@@ -9,22 +9,31 @@ Revise uma implementação de PRD e produza um diretório de rodada que `flow-fi
 
 ## Entradas
 
-- Nome da funcionalidade que identifica `tasks/<nome>/`.
+- Nome simples da funcionalidade, ID qualificado `initiative/feature` ou caminho explícito do diretório da feature.
 - Opcional: arquivos ou diretórios específicos para limitar a revisão.
 - Opcional: idioma desejado para resumo e issues geradas.
+
+## Resolução da Feature
+
+1. Para caminho explícito, aceite somente `tasks/<feature>/` ou `tasks/<initiative>/features/<feature>/` e fixe o diretório resolvido.
+2. Para ID qualificado `initiative/feature`, resolva `tasks/<initiative>/features/<feature>/`.
+3. Para nome simples, procure nos layouts flat e nested. Se houver mais de um resultado, liste os IDs qualificados e peça ID ou path; não escolha uma implementação para revisar.
+4. Em nested, leia os arquivos Markdown diretamente em `tasks/<initiative>/` antes dos artefatos da feature.
+5. Leia e crie `reviews-NNN/`, `_meta.md` e `issue_NNN.md` somente no diretório resolvido da feature; nunca no pai nem em um flat homônimo.
 
 ## Fluxo
 
 1. Determine o diretório da rodada.
-   - Derive o diretório do PRD: `tasks/<nome>/`.
+   - Aplique a resolução acima e registre o diretório da feature e seu ID qualificado.
    - Verifique que ele existe.
    - Liste `reviews-NNN/` existentes para determinar o próximo número.
    - Leia issues de rodadas anteriores para não duplicar problemas já rastreados.
-   - Determine `tasks/<nome>/reviews-NNN/` com zero à esquerda. Não crie ainda; espere confirmar issues.
+   - Determine `<diretório-resolvido>/reviews-NNN/` com zero à esquerda. Não crie ainda; espere confirmar issues.
 
 2. Identifique o escopo.
    - Leia `_prd.md`, `_techspec.md` e `_tasks.md` para entender intenção.
-   - Leia ADRs em `tasks/<nome>/adrs/`.
+   - Leia ADRs em `<diretório-resolvido>/adrs/`.
+   - Em nested, use o contexto pai para verificar coerência com objetivos e restrições da iniciativa, mantendo os achados da feature separados.
    - Se PRD e TechSpec faltarem, avise que a revisão terá apenas contexto de qualidade de código.
    - Se o usuário forneceu escopo, use-o.
    - Se não houver escopo, rode `git diff main...HEAD --name-only`; se vazio, peça arquivos.
@@ -102,7 +111,7 @@ Revise uma implementação de PRD e produza um diretório de rodada que `flow-fi
    - Caminho da rodada.
    - Lista de arquivos gerados.
    - Aspectos bem implementados.
-   - Sugira `flow-fix-review <name>` para processar a rodada.
+   - Sugira `flow-fix-review <qualified-id-ou-path>` para processar exatamente a rodada da feature resolvida.
 
 7. Verifique antes de concluir.
    - Use `flow-verify`.
