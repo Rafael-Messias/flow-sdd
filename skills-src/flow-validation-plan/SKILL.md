@@ -1,6 +1,6 @@
 ---
 name: flow-validation-plan
-description: Cria plano de validacao e cenarios de teste versionados, detalhados e passo a passo apos execucao, review e bugfix de uma feature em tasks/NAME/. Use quando a implementacao ja passou por flow-review/flow-fix-review e o usuario precisa preparar homologacao manual, automatizada ou hibrida com ferramentas como ApiDog, Postman, Playwright, Cypress, Swagger, oauthdebugger.com, scripts ou testes Go, incluindo comandos para subir ambiente, variaveis, seeds/massa de teste, configuracao de ferramentas e evidencias. Nao use para implementar codigo, executar PRD, revisar PR ou corrigir issues.
+description: Cria plano de validacao e cenarios de teste versionados, detalhados e passo a passo apos execucao, review e bugfix de uma feature resolvida. Use quando a implementacao ja passou por flow-review/flow-fix-review e o usuario precisa preparar homologacao manual, automatizada ou hibrida com ferramentas como ApiDog, Postman, Playwright, Cypress, Swagger, oauthdebugger.com, scripts ou testes Go, incluindo comandos para subir ambiente, variaveis, seeds/massa de teste, configuracao de ferramentas e evidencias. Nao use para implementar codigo, executar PRD, revisar PR ou corrigir issues.
 ---
 
 # Criar Plano de Validacao
@@ -13,8 +13,9 @@ O resultado deve ser operacional: uma pessoa de QA ou dev deve conseguir seguir 
 
 Aceite uma destas formas:
 
-- Nome da feature que identifica `tasks/<name>/`.
-- Diretorio do PRD: `tasks/<name>/`.
+- Nome simples da feature.
+- ID qualificado `initiative/feature`.
+- Diretorio da feature: `tasks/<feature>/` ou `tasks/<initiative>/features/<feature>/`.
 - Opcional: modo de saida `preliminary` ou `final`.
 - Opcional: ferramenta de teste, por exemplo `ApiDog`, `Postman`, `Playwright`, `Cypress`, `Swagger`, `oauthdebugger.com`, `go test`, script PowerShell ou `manual`.
 - Opcional: modo de teste: `manual`, `automatizado` ou `hibrido`.
@@ -23,6 +24,14 @@ Aceite uma destas formas:
 - Opcional: escopo adicional de endpoints, fluxos, arquivos, ADRs ou cenarios obrigatorios.
 - Opcional: necessidade de criar seeds, massa via SQL, comandos CLI, fixtures, usuarios de teste, filas, topologias ou configuracoes temporarias.
 - Opcional: idioma desejado para os artefatos finais ou preliminares.
+
+## Resolucao da Feature
+
+1. Para caminho explicito, aceite somente `tasks/<feature>/` ou `tasks/<initiative>/features/<feature>/` e fixe o diretorio resolvido.
+2. Para ID qualificado `initiative/feature`, resolva o diretorio nested correspondente.
+3. Para nome simples, procure nos layouts flat e nested. Se houver mais de um resultado, liste os IDs qualificados e peca ID ou path; nao escolha silenciosamente.
+4. Em nested, leia os arquivos Markdown diretamente em `tasks/<initiative>/` antes de definir estrategia e cenarios.
+5. Grave planos, cenarios e relatorios somente no diretorio resolvido da feature; nunca no pai nem em um flat homonimo.
 
 ## Perguntas
 
@@ -45,9 +54,10 @@ Se o usuario ja informou esses dados no prompt, nao repita perguntas.
 ## Fluxo
 
 1. Resolva o diretorio da feature.
-   - Se a entrada for nome, use `tasks/<name>/`.
+   - Aplique a precedencia de caminho explicito, ID qualificado e nome simples definida acima.
    - Verifique que o diretorio existe.
    - Leia `_prd.md`, `_techspec.md`, `_tasks.md` e ADRs em `adrs/` quando existirem.
+   - Em nested, use o contexto pai para conferir objetivos, restricoes e coerencia hierarquica, sem substituir os artefatos da feature.
    - Leia artefatos de validacao existentes, tanto finais quanto preliminares, como `_validation_scenarios_*.md`, `_validation_scenarios_*.preliminary.md`, `_test_plan.md`, `_test_plan.preliminary.md`, `_validation_evidence_report.md` e `_validation_evidence_report.preliminary.md`, para evitar duplicacao.
 
 2. Verifique prontidao pos-review.
@@ -89,8 +99,8 @@ Se o usuario ja informou esses dados no prompt, nao repita perguntas.
    - Leia `references/validation-scenarios-template.md` para estruturar os cenarios por ferramenta.
    - Se o usuario pediu documento de evidencias, leia `references/evidence-report-template.md` para estruturar o relatorio de evidencias.
    - Use slug da ferramenta em lowercase e hyphen-case; exemplos: `apidog`, `postman`, `playwright`, `oauthdebugger`, `manual`.
-   - Se o modo de saida for `final`, gere `tasks/<name>/_test_plan.md`, `tasks/<name>/_validation_scenarios_<tool-slug>.md` e, quando solicitado, `tasks/<name>/_validation_evidence_report.md`.
-   - Se o modo de saida for `preliminary`, gere `tasks/<name>/_test_plan.preliminary.md`, `tasks/<name>/_validation_scenarios_<tool-slug>.preliminary.md` e, quando solicitado, `tasks/<name>/_validation_evidence_report.preliminary.md`.
+   - Se o modo de saida for `final`, gere `<diretorio-resolvido>/_test_plan.md`, `<diretorio-resolvido>/_validation_scenarios_<tool-slug>.md` e, quando solicitado, `<diretorio-resolvido>/_validation_evidence_report.md`.
+   - Se o modo de saida for `preliminary`, gere `<diretorio-resolvido>/_test_plan.preliminary.md`, `<diretorio-resolvido>/_validation_scenarios_<tool-slug>.preliminary.md` e, quando solicitado, `<diretorio-resolvido>/_validation_evidence_report.preliminary.md`.
    - Se o modo for hibrido com ferramentas muito distintas, gere um arquivo de cenarios por ferramenta quando isso aumentar clareza.
    - Se ja existir rascunho preliminar e o modo atual for `final`, reaproveite o conteudo valido em vez de reescrever do zero, mas publique o resultado nos nomes canonicos finais.
    - Se o usuario pediu evidencia em documento, gere tambem o relatorio correspondente como template preenchivel; nao invente resultados observados.
@@ -114,15 +124,15 @@ Se o usuario ja informou esses dados no prompt, nao repita perguntas.
 
 ### Modo `final`
 
-- `tasks/<name>/_test_plan.md`: estrategia, escopo, ferramentas, ambiente, massa, evidencias, criterios de aceite e matriz de cobertura.
-- `tasks/<name>/_validation_scenarios_<tool>.md`: roteiro executavel por ferramenta, com passos, esperado, observado em branco e evidencias esperadas.
-- `tasks/<name>/_validation_evidence_report.md`: somente quando o usuario exigir documento consolidado de evidencias.
+- `<diretorio-resolvido>/_test_plan.md`: estrategia, escopo, ferramentas, ambiente, massa, evidencias, criterios de aceite e matriz de cobertura.
+- `<diretorio-resolvido>/_validation_scenarios_<tool>.md`: roteiro executavel por ferramenta, com passos, esperado, observado em branco e evidencias esperadas.
+- `<diretorio-resolvido>/_validation_evidence_report.md`: somente quando o usuario exigir documento consolidado de evidencias.
 
 ### Modo `preliminary`
 
-- `tasks/<name>/_test_plan.preliminary.md`: rascunho preliminar de estrategia, escopo, ferramentas, ambiente e lacunas.
-- `tasks/<name>/_validation_scenarios_<tool>.preliminary.md`: rascunho preliminar de roteiros executaveis por ferramenta.
-- `tasks/<name>/_validation_evidence_report.preliminary.md`: somente quando o usuario exigir documento consolidado preliminar de evidencias.
+- `<diretorio-resolvido>/_test_plan.preliminary.md`: rascunho preliminar de estrategia, escopo, ferramentas, ambiente e lacunas.
+- `<diretorio-resolvido>/_validation_scenarios_<tool>.preliminary.md`: rascunho preliminar de roteiros executaveis por ferramenta.
+- `<diretorio-resolvido>/_validation_evidence_report.preliminary.md`: somente quando o usuario exigir documento consolidado preliminar de evidencias.
 
 ## Nivel Minimo de Detalhe
 
@@ -150,7 +160,7 @@ Cada plano e roteiro deve incluir:
 
 ## Tratamento de Erros
 
-- Se `tasks/<name>/` nao existir, pare e reporte o caminho tentado.
+- Se a feature nao puder ser resolvida, pare e reporte o seletor ou caminho tentado.
 - Se PRD e TechSpec faltarem, gere apenas um esqueleto se o usuario confirmar; caso contrario, pare.
 - Se a ferramenta escolhida nao for conhecida, trate como ferramenta manual generica e peca ao usuario os campos minimos de request, execucao e evidencia.
 - Se houver conflito entre PRD, TechSpec e Swagger, registre a divergencia no plano e nao escolha silenciosamente um comportamento.

@@ -11,6 +11,7 @@ export async function runContracts({ options, context }) {
   const status = await collectWorkflowStatus({
     projectRoot,
     feature: options.feature,
+    initiative: options.initiative,
     config
   });
 
@@ -51,7 +52,7 @@ async function buildPayload(projectRoot, loadedConfig, config, status) {
       ...base,
       mode: "error",
       verdict: "FAIL",
-      findings: ["Use --feature <name> when more than one feature exists."],
+      findings: ["Use --feature <qualified-id> when more than one feature exists."],
       sections: []
     };
   }
@@ -76,6 +77,7 @@ async function buildPayload(projectRoot, loadedConfig, config, status) {
     mode: "feature",
     verdict: findings.length === 0 ? "PASS" : "FAIL",
     feature: {
+      ...serializeFeatureIdentity(feature),
       name: feature.name,
       phase: feature.phase
     },
@@ -117,7 +119,7 @@ function renderHumanContracts(payload, stdout) {
     return;
   }
 
-  stdout.write(`\nFeature: ${payload.feature.name}\n`);
+  stdout.write(`\nFeature: ${formatFeatureId(payload.feature)}\n`);
   stdout.write(`Phase: ${payload.feature.phase}\n`);
 
   stdout.write("\nFindings\n");
@@ -138,4 +140,16 @@ function renderHumanContracts(payload, stdout) {
   for (const section of payload.sections) {
     stdout.write(`- ${section.name}${section.endpoint ? `: ${section.endpoint}` : ""}\n`);
   }
+}
+
+function serializeFeatureIdentity(feature) {
+  return {
+    id: feature.id,
+    qualifiedId: feature.qualifiedId,
+    initiative: feature.initiative
+  };
+}
+
+function formatFeatureId(feature) {
+  return feature.qualifiedId ?? feature.id ?? feature.name;
 }

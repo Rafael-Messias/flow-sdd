@@ -10,6 +10,7 @@ export async function runProjects({ options, context }) {
   const status = await collectWorkflowStatus({
     projectRoot,
     feature: options.feature,
+    initiative: options.initiative,
     config
   });
 
@@ -48,6 +49,7 @@ function buildPayload(projectRoot, loadedConfig, config, status) {
       ...base,
       mode: "workspace",
       features: status.features.map((feature) => ({
+        ...serializeFeatureIdentity(feature),
         name: feature.name,
         phase: feature.phase,
         projects: feature.projects.items
@@ -59,6 +61,7 @@ function buildPayload(projectRoot, loadedConfig, config, status) {
     ...base,
     mode: "feature",
     feature: {
+      ...serializeFeatureIdentity(status.feature),
       name: status.feature.name,
       phase: status.feature.phase,
       projects: status.feature.projects.items
@@ -78,13 +81,13 @@ function renderHumanProjects(payload, stdout) {
   if (payload.mode === "workspace") {
     stdout.write("\nProjects status by feature\n");
     for (const feature of payload.features) {
-      stdout.write(`\n${feature.name} (${feature.phase})\n`);
+      stdout.write(`\n${formatFeatureId(feature)} (${feature.phase})\n`);
       renderProjects(feature.projects, stdout);
     }
     return;
   }
 
-  stdout.write(`\nFeature: ${payload.feature.name}\n`);
+  stdout.write(`\nFeature: ${formatFeatureId(payload.feature)}\n`);
   stdout.write(`Phase: ${payload.feature.phase}\n`);
   stdout.write("\nProjects status\n");
   renderProjects(payload.feature.projects, stdout);
@@ -99,4 +102,16 @@ function renderProjects(projects, stdout) {
   for (const project of projects) {
     stdout.write(`- ${project.name}: completed ${project.counts.completed}, pending ${project.counts.pending}, in progress ${project.counts.inProgress}, blocked ${project.counts.blocked}\n`);
   }
+}
+
+function serializeFeatureIdentity(feature) {
+  return {
+    id: feature.id,
+    qualifiedId: feature.qualifiedId,
+    initiative: feature.initiative
+  };
+}
+
+function formatFeatureId(feature) {
+  return feature.qualifiedId ?? feature.id ?? feature.name;
 }

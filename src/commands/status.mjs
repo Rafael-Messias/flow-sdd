@@ -10,6 +10,7 @@ export async function runStatus({ options, context }) {
   const status = await collectWorkflowStatus({
     projectRoot,
     feature: options.feature,
+    initiative: options.initiative,
     config
   });
 
@@ -50,22 +51,36 @@ function renderHumanStatus(payload, stdout) {
     stdout.write(`\nWorkflow roots: ${formatWorkflowRoots(payload.workflowRoots)}\n`);
     stdout.write("\nFeatures\n");
     for (const feature of payload.features) {
-      stdout.write(`- ${feature.name}: ${feature.phase} -> ${formatNextStep(feature.nextStep)}\n`);
+      stdout.write(`- ${formatFeatureId(feature)}: ${feature.phase} -> ${formatNextStep(feature.nextStep)}\n`);
       if (feature.mode === "multi-project") {
         stdout.write(`  projects: ${feature.projects.items.map((project) => `${project.name} [done ${project.counts.completed}, pending ${project.counts.pending}, blocked ${project.counts.blocked}]`).join("; ")}\n`);
       }
     }
     stdout.write(`\nRecommendation: ${formatNextStep(payload.nextStep)}\n`);
-    stdout.write("Use --feature <name> for a detailed inspection.\n");
+    stdout.write("Use --feature <qualified-id> for a detailed inspection.\n");
     return;
   }
 
   const feature = payload.feature;
-  stdout.write(`\nFeature: ${feature.name}\n`);
+  stdout.write(`\nFeature: ${formatFeatureId(feature)}\n`);
+  if (feature.initiative) {
+    stdout.write(`Initiative: ${feature.initiative}\n`);
+  }
   stdout.write(`Directory: ${feature.directory}\n`);
   stdout.write(`Workflow root: ${feature.workflowRoot}\n`);
   stdout.write(`Phase: ${feature.phase}\n`);
   stdout.write(`Next step: ${formatNextStep(feature.nextStep)}\n`);
+
+  if (feature.initiative) {
+    stdout.write("\nParent documents\n");
+    if (feature.parentDocuments.length === 0) {
+      stdout.write("- none\n");
+    } else {
+      for (const document of feature.parentDocuments) {
+        stdout.write(`- ${document.kind}: ${document.path}\n`);
+      }
+    }
+  }
 
   stdout.write("\nArtifacts\n");
   stdout.write(`- PRD: ${formatPresence(feature.artifacts.prdPresent)}\n`);
@@ -133,4 +148,8 @@ function formatWorkflowRoots(workflowRoots) {
     return "none";
   }
   return workflowRoots.map((root) => root.label).join(", ");
+}
+
+function formatFeatureId(feature) {
+  return feature.qualifiedId ?? feature.id ?? feature.name;
 }

@@ -11,6 +11,7 @@ export async function runImpact({ options, context }) {
   const status = await collectWorkflowStatus({
     projectRoot,
     feature: options.feature,
+    initiative: options.initiative,
     config
   });
 
@@ -48,7 +49,7 @@ async function buildPayload(projectRoot, loadedConfig, config, status) {
     return {
       ...base,
       mode: "error",
-      message: "Use --feature <name> when more than one feature exists."
+      message: "Use --feature <qualified-id> when more than one feature exists."
     };
   }
 
@@ -67,6 +68,7 @@ async function buildPayload(projectRoot, loadedConfig, config, status) {
     ...base,
     mode: "feature",
     feature: {
+      ...serializeFeatureIdentity(status.feature),
       name: status.feature.name,
       phase: status.feature.phase,
       source: artifactEntries.length > 0 ? "artifact" : "derived",
@@ -119,7 +121,7 @@ function renderHumanImpact(payload, stdout) {
     return;
   }
 
-  stdout.write(`\nImpact Map: ${payload.feature.name}\n`);
+  stdout.write(`\nImpact Map: ${formatFeatureId(payload.feature)}\n`);
   stdout.write(`Source: ${payload.feature.source}\n`);
 
   if (payload.feature.entries.length === 0) {
@@ -131,4 +133,16 @@ function renderHumanImpact(payload, stdout) {
     const details = [entry.type, entry.repository, entry.responsibility].filter(Boolean).join(" | ");
     stdout.write(`- ${entry.project}${details ? `: ${details}` : ""}\n`);
   }
+}
+
+function serializeFeatureIdentity(feature) {
+  return {
+    id: feature.id,
+    qualifiedId: feature.qualifiedId,
+    initiative: feature.initiative
+  };
+}
+
+function formatFeatureId(feature) {
+  return feature.qualifiedId ?? feature.id ?? feature.name;
 }

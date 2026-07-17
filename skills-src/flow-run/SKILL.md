@@ -9,12 +9,20 @@ Execute todas as tarefas pendentes de um PRD sem deixar o histórico de uma tare
 
 ## Entradas
 
-- Nome da funcionalidade que identifica `tasks/<nome>/`, ou caminho explícito do diretório do PRD.
+- Nome simples da funcionalidade, ID qualificado `initiative/feature` ou caminho explícito do diretório da feature.
 - Modo de auto-commit.
 - Opcional: diretório de memória do fluxo.
 - Opcional: caminho da memória compartilhada.
 - Opcional: padrão de caminho da memória da tarefa atual.
 - Opcional: escopo de revisão para `flow-review`.
+
+## Resolução da Feature
+
+1. Para caminho explícito, aceite somente `tasks/<feature>/` ou `tasks/<initiative>/features/<feature>/` e fixe o diretório resolvido.
+2. Para ID qualificado `initiative/feature`, resolva `tasks/<initiative>/features/<feature>/`.
+3. Para nome simples, procure nos layouts flat e nested. Se houver mais de um resultado, liste os IDs qualificados e peça ID ou path; não escolha nem inicie workers.
+4. Para nested, leia os arquivos Markdown diretamente em `tasks/<initiative>/` e passe seus caminhos aos workers que precisarem de contexto.
+5. Passe sempre o diretório resolvido e, quando nested, o ID qualificado a cada worker. Tracking, memória, reviews e artefatos de validação devem ser atualizados somente nesse diretório, nunca no pai nem em um flat homônimo.
 
 ## Regra Central
 
@@ -27,9 +35,10 @@ Leia `references/context-isolation.md` antes de despachar a primeira tarefa.
 ## Fluxo
 
 1. Resolva o diretório do PRD.
-   - Se o usuário informar nome da funcionalidade, use `tasks/<nome>/`.
+   - Aplique a precedência de caminho explícito, ID qualificado e nome simples definida acima.
    - Verifique o diretório e `_tasks.md`.
    - Identifique `_prd.md`, `_techspec.md` e `adrs/`.
+   - Registre o ID qualificado e os documentos Markdown do pai, quando houver.
 
 2. Descubra tarefas executáveis.
    - Leia `_tasks.md` e arquivos referenciados.
@@ -46,6 +55,7 @@ Leia `references/context-isolation.md` antes de despachar a primeira tarefa.
    - Inicie um worker isolado para exatamente uma tarefa.
    - Instrua o worker a usar `flow-run-task`.
    - Passe especificação da tarefa, diretório do PRD, arquivo da tarefa, `_tasks.md`, auto-commit e memórias opcionais.
+   - Passe também o ID qualificado e os caminhos dos documentos pai; não deixe o worker resolver novamente por nome simples.
    - Aguarde terminar antes da próxima.
    - Verifique tracking após cada worker e registre resultado: concluída, bloqueada ou falhou.
    - Se uma tarefa falhar ou relatar conflito de requisitos, pare.
@@ -59,7 +69,7 @@ Leia `references/context-isolation.md` antes de despachar a primeira tarefa.
 6. Rode a rodada de revisao.
    - Após todas as tarefas, inicie worker fresco para revisão.
    - Instrua o worker a usar `flow-review`.
-   - Passe nome da feature e escopo.
+   - Passe o ID qualificado, o diretório resolvido e o escopo.
    - Garanta que a revisão não edite código.
 
 7. Ofereca o plano final de validacao quando fizer sentido.
@@ -84,6 +94,7 @@ Use flow-run-task para executar uma tarefa de PRD de ponta a ponta.
 
 Especificação markdown da tarefa: <task-file>
 Caminho do diretório do PRD: <prd-dir>
+ID qualificado, se houver: <initiative/feature-ou-vazio>
 Caminho do arquivo da tarefa: <task-file>
 Caminho da lista mestre: <prd-dir>/_tasks.md
 Modo de auto-commit: <enabled|disabled>
@@ -100,6 +111,8 @@ Execute somente esta tarefa neste contexto. Não inicie outras tarefas. Pare e r
 Use flow-review para realizar uma rodada de revisão da implementação concluída.
 
 Nome da funcionalidade: <nome>
+ID qualificado, se houver: <initiative/feature-ou-vazio>
+Diretório resolvido da feature: <prd-dir>
 Escopo da revisão: <arquivos ou diretórios opcionais>
 
 Este trabalho é somente revisão. Não edite código fonte.
@@ -111,6 +124,7 @@ Este trabalho é somente revisão. Não edite código fonte.
 Use flow-validation-plan para gerar o plano final de validacao desta feature.
 
 Nome da funcionalidade: <nome>
+ID qualificado, se houver: <initiative/feature-ou-vazio>
 Diretorio do PRD: <prd-dir>
 Modo de saida: final
 

@@ -1,10 +1,11 @@
+import fs from "node:fs/promises";
 import path from "node:path";
 
-import { pathExists } from "./fs-utils.mjs";
 import { collectWorkflowStatus } from "./workflow-status.mjs";
 
-export async function collectWorkflowVerification({ projectRoot, feature, config = {} }) {
-  const status = await collectWorkflowStatus({ projectRoot, feature, config });
+export async function collectWorkflowVerification({ projectRoot, feature, initiative, config = {} }) {
+  const status = await collectWorkflowStatus({ projectRoot, feature, initiative, config });
+  const validateCodePaths = status.workspace.validateCodePaths === true;
 
   if (status.mode === "empty") {
     return {
@@ -18,7 +19,7 @@ export async function collectWorkflowVerification({ projectRoot, feature, config
   }
 
   if (status.mode === "feature") {
-    const report = await verifyFeature(status.feature, projectRoot);
+    const report = await verifyFeature(status.feature, projectRoot, status.workspace, validateCodePaths);
     return {
       mode: "feature",
       workspace: status.workspace,
@@ -30,7 +31,7 @@ export async function collectWorkflowVerification({ projectRoot, feature, config
 
   const features = [];
   for (const item of status.features) {
-    features.push(await verifyFeature(item, projectRoot));
+    features.push(await verifyFeature(item, projectRoot, status.workspace, validateCodePaths));
   }
 
   return {
@@ -43,7 +44,7 @@ export async function collectWorkflowVerification({ projectRoot, feature, config
   };
 }
 
-async function verifyFeature(feature, projectRoot) {
+async function verifyFeature(feature, projectRoot, workspace, validateCodePaths) {
   const findings = {
     completeness: [],
     correctness: [],
@@ -139,10 +140,17 @@ async function verifyFeature(feature, projectRoot) {
       findings.warnings.push(`${task.name} depends on ${dependency.dependencyId} from project ${dependency.dependencyProject}.`);
     }
 
-    if (task.status === "completed") {
+    for (const metadataError of task.metadataErrors ?? []) {
+      findings.correctness.push(`${task.name}: ${metadataError}.`);
+    }
+
+    if (validateCodePaths && task.status === "completed") {
+      const authorizedRoots = collectTaskReferenceRoots(task, projectRoot);
       for (const referencedPath of task.referencedPaths) {
-        const candidatePath = path.join(projectRoot, ...referencedPath.split(/[\\/]+/));
-        if (!(await pathExists(candidatePath))) {
+        const resolution = await resolveAuthorizedReference(referencedPath, authorizedRoots);
+        if (resolution === "unsafe") {
+          findings.correctness.push(`${task.name} references unsafe path ${referencedPath}.`);
+        } else if (resolution === "missing") {
           findings.correctness.push(`${task.name} references missing path ${referencedPath}.`);
         }
       }
@@ -191,15 +199,18 @@ async function verifyFeature(feature, projectRoot) {
     }
   }
 
+  const reviewRoots = collectReviewReferenceRoots(feature, workspace, projectRoot);
   for (const reviewDirectory of feature.reviews.directories) {
     for (const issue of reviewDirectory.issues) {
       if (issue.error) {
         findings.correctness.push(`${reviewDirectory.name}/${issue.name} has invalid frontmatter.`);
       }
 
-      if (issue.file && issue.file !== "unknown") {
-        const candidatePath = path.join(projectRoot, ...issue.file.split(/[\\/]+/));
-        if (!(await pathExists(candidatePath))) {
+      if (validateCodePaths && issue.file && issue.file !== "unknown") {
+        const resolution = await resolveAuthorizedReference(issue.file, reviewRoots);
+        if (resolution === "unsafe") {
+          findings.correctness.push(`${reviewDirectory.name}/${issue.name} points to unsafe file path ${issue.file}.`);
+        } else if (resolution === "missing") {
           findings.correctness.push(`${reviewDirectory.name}/${issue.name} points to missing file ${issue.file}.`);
         }
       }
@@ -228,6 +239,11 @@ async function verifyFeature(feature, projectRoot) {
 
   return {
     name: feature.name,
+    id: feature.id,
+    qualifiedId: feature.qualifiedId,
+    initiative: feature.initiative,
+    parentDocuments: feature.parentDocuments,
+    initiativePrdPresent: feature.initiativePrdPresent,
     mode: feature.mode,
     directory: feature.directory,
     workflowRoot: feature.workflowRoot,
@@ -245,4 +261,118 @@ function sameDependencies(left, right) {
   const normalizedLeft = [...left].sort().join("|");
   const normalizedRight = [...right].sort().join("|");
   return normalizedLeft === normalizedRight;
+}
+
+function collectTaskReferenceRoots(task, projectRoot) {
+  return uniqueRoots([projectRoot, task.project?.path]);
+}
+
+function collectReviewReferenceRoots(feature, workspace, projectRoot) {
+  const impactedProjects = new Set(feature.projects.items.map((item) => item.name));
+  const configuredRoots = (workspace.projects ?? [])
+    .filter((project) => impactedProjects.has(project.name))
+    .map((project) => project.path);
+  const summarizedRoots = feature.projects.items.map((project) => project.path);
+  return uniqueRoots([projectRoot, ...configuredRoots, ...summarizedRoots]);
+}
+
+function uniqueRoots(roots) {
+  const result = [];
+  const seen = new Set();
+
+  for (const root of roots) {
+    if (typeof root !== "string" || !root.trim()) {
+      continue;
+    }
+    const resolved = path.resolve(root);
+    const key = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(resolved);
+    }
+  }
+
+  return result;
+}
+
+async function resolveAuthorizedReference(reference, roots) {
+  if (
+    typeof reference !== "string"
+    || !reference.trim()
+    || isAbsoluteOnAnyPlatform(reference)
+    || hasTraversalSegment(reference)
+    || /^[a-z][a-z\d+.-]*:/i.test(reference)
+  ) {
+    return "unsafe";
+  }
+
+  const parts = reference.split(/[\\/]+/).filter((part) => part && part !== ".");
+  let unsafeCandidate = false;
+
+  for (const root of roots) {
+    const rootRealPath = await tryRealpath(root);
+    if (!rootRealPath) {
+      continue;
+    }
+
+    for (const relativeParts of buildReferenceVariants(parts, root)) {
+      const candidatePath = path.resolve(root, ...relativeParts);
+      if (!isWithin(root, candidatePath)) {
+        unsafeCandidate = true;
+        continue;
+      }
+
+      const candidateRealPath = await tryRealpath(candidatePath);
+      if (!candidateRealPath) {
+        continue;
+      }
+      if (!isWithin(rootRealPath, candidateRealPath)) {
+        unsafeCandidate = true;
+        continue;
+      }
+
+      return "found";
+    }
+  }
+
+  return unsafeCandidate ? "unsafe" : "missing";
+}
+
+function buildReferenceVariants(parts, root) {
+  const variants = [parts];
+  const rootBasename = path.basename(root);
+  const firstSegment = parts[0];
+  const segmentsMatch = process.platform === "win32"
+    ? firstSegment?.toLowerCase() === rootBasename.toLowerCase()
+    : firstSegment === rootBasename;
+
+  if (segmentsMatch && parts.length > 1) {
+    variants.push(parts.slice(1));
+  }
+
+  return variants;
+}
+
+function isAbsoluteOnAnyPlatform(value) {
+  return path.isAbsolute(value) || path.posix.isAbsolute(value) || path.win32.isAbsolute(value);
+}
+
+function hasTraversalSegment(value) {
+  return value.split(/[\\/]+/).includes("..");
+}
+
+function isWithin(root, candidate) {
+  const relativePath = path.relative(root, candidate);
+  return relativePath === "" || (!relativePath.startsWith(`..${path.sep}`) && relativePath !== ".." && !path.isAbsolute(relativePath));
+}
+
+async function tryRealpath(targetPath) {
+  try {
+    return await fs.realpath(targetPath);
+  } catch (error) {
+    if (error?.code === "ENOENT" || error?.code === "ENOTDIR") {
+      return null;
+    }
+    throw error;
+  }
 }

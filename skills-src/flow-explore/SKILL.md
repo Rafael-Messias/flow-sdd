@@ -17,6 +17,16 @@ Chegar a uma resposta clara para uma destas perguntas:
 - quais riscos e desconhecidos precisam ser esclarecidos antes de planejar?
 - qual deve ser o proximo passo: parar, `flow-prd`, `flow-techspec` ou `flow-plan`?
 
+## Resolucao da Feature
+
+Quando a exploracao apontar para uma feature existente:
+
+1. Aceite caminho explicito em `tasks/<feature>/` ou `tasks/<initiative>/features/<feature>/`.
+2. Aceite ID qualificado `initiative/feature` e resolva o diretorio nested correspondente.
+3. Para nome simples, procure nos layouts flat e nested. Se houver mais de um resultado, liste os IDs qualificados e peca ID ou path; nao escolha por proximidade ou ordem.
+4. Em nested, leia os arquivos Markdown diretamente em `tasks/<initiative>/` antes dos artefatos da feature.
+5. Se o usuario pedir `_idea.md` ou notas persistentes da feature, grave somente no diretorio resolvido; nunca no pai nem em um flat homonimo.
+
 ## Regras Criticas
 
 - Nao grave artefatos por padrao.
@@ -33,7 +43,8 @@ Chegar a uma resposta clara para uma destas perguntas:
 
 2. Explore o contexto existente.
    - Leia docs, codigo, artefatos de workflow e configuracoes relevantes.
-   - Se houver `tasks/<slug>/`, aproveite o contexto sem criar novos artefatos.
+   - Se houver uma feature resolvida em qualquer layout, aproveite o contexto sem criar novos artefatos.
+   - Para nested, separe no resumo as descobertas herdadas da iniciativa das descobertas especificas da feature; nao apresente uma inferencia do pai como fato local.
    - Use `references/exploration-checklist.md` para garantir cobertura minima.
 
 3. Estruture a analise.

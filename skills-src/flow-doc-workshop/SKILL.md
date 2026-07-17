@@ -28,6 +28,18 @@ Quando esta skill mandar perguntar algo ao usuario, use a ferramenta interativa 
 - Opcional: idioma desejado para o documento final.
 - Opcional: arquivos, diretorios, comandos, ADRs, PRD, TechSpec ou docs relacionadas.
 
+## Contexto de Feature
+
+Quando o documento pertencer a uma feature SDD, resolva o contexto antes de propor o caminho final:
+
+1. Aceite o caminho explicito do diretorio ou de um arquivo dentro de `tasks/<feature>/` ou `tasks/<initiative>/features/<feature>/`.
+2. Aceite o ID qualificado `initiative/feature`, resolvendo-o para `tasks/<initiative>/features/<feature>/`.
+3. Para nome simples, procure em ambos os layouts. Se houver mais de um match, liste os IDs qualificados e peca ID ou path; nao escolha silenciosamente.
+4. Para nested, leia os arquivos Markdown diretamente no diretorio `tasks/<initiative>/` como fontes de contexto e identifique claramente o que veio da iniciativa.
+5. O pai e somente fonte. Nunca desloque o destino para o diretorio da iniciativa: um documento da feature deve ser gravado apenas no caminho aprovado dentro do diretorio resolvido da feature.
+
+Para documentos gerais do repositorio que nao pertencem a uma feature, preserve o caminho explicito ou o caminho aprovado pelo preset; nao force um layout `tasks/`.
+
 ## Presets Suportados
 
 Leia `references/document-presets.md` e selecione o preset apropriado para o `documentType`.
@@ -52,12 +64,14 @@ Crie uma tarefa para cada fase e conclua em ordem:
    - Se ainda houver ambiguidade, pergunte antes de prosseguir.
    - Se houver caminho alvo explicito, use-o.
    - Se nao houver, use o caminho sugerido pelo preset.
+   - Se o alvo estiver associado a uma feature, aplique a resolucao acima e confirme que o destino aprovado permanece no diretorio resolvido, nunca no pai ou em um flat homonimo.
    - Se o arquivo ja existir, leia-o e opere em modo de atualizacao.
    - Crie diretorios necessarios apenas depois que o outline estiver aprovado.
 
 2. Descubra contexto antes de perguntar.
    - Leia o preset escolhido em `references/document-presets.md`.
    - Leia docs vizinhas e fontes proximas ao escopo.
+   - Em feature nested, separe documentos pai usados como fonte dos documentos da feature que definem o destino e o escopo local.
    - Explore arquivos, scripts, comandos, configuracoes e exemplos necessarios para o documento.
    - Para `readme`, priorize `README.md`, `package.json`, scripts, comandos e docs publicas do pacote ou modulo.
    - Para `runbook`, priorize comandos operacionais, compose files, scripts, healthchecks, troubleshooting e logs esperados.

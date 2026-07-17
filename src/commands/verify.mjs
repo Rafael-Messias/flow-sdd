@@ -10,6 +10,7 @@ export async function runVerify({ options, context }) {
   const verification = await collectWorkflowVerification({
     projectRoot,
     feature: options.feature,
+    initiative: options.initiative,
     config
   });
 
@@ -49,7 +50,7 @@ function renderHumanVerify(payload, stdout) {
   if (payload.mode === "workspace") {
     stdout.write("\nFeatures\n");
     for (const feature of payload.features) {
-      stdout.write(`- ${feature.name}: ${feature.verdict} (${feature.phase})\n`);
+      stdout.write(`- ${formatFeatureId(feature)}: ${feature.verdict} (${feature.phase})\n`);
       stdout.write(`  next: ${formatNextStep(feature.nextStep)}\n`);
       stdout.write(`  findings: completeness ${feature.counts.completeness}, correctness ${feature.counts.correctness}, coherence ${feature.counts.coherence}, warnings ${feature.counts.warnings}\n`);
     }
@@ -61,7 +62,7 @@ function renderHumanVerify(payload, stdout) {
 }
 
 function renderFeature(feature, stdout) {
-  stdout.write(`\nFeature: ${feature.name}\n`);
+  stdout.write(`\nFeature: ${formatFeatureId(feature)}\n`);
   stdout.write(`Directory: ${feature.directory}\n`);
   stdout.write(`Phase: ${feature.phase}\n`);
   stdout.write(`Next step: ${formatNextStep(feature.nextStep)}\n`);
@@ -100,4 +101,8 @@ function formatNextStep(nextStep) {
     return `${nextStep.command} (${nextStep.reason})`;
   }
   return nextStep.reason;
+}
+
+function formatFeatureId(feature) {
+  return feature.qualifiedId ?? feature.id ?? feature.name;
 }

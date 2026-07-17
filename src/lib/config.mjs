@@ -88,7 +88,10 @@ function normalizeWorkspace(rawWorkspace) {
   }
 
   return {
-    mode: rawWorkspace.mode === "multi-project" ? "multi-project" : "single"
+    mode: rawWorkspace.mode === "multi-project" ? "multi-project" : "single",
+    ...(typeof rawWorkspace.validateCodePaths === "boolean"
+      ? { validateCodePaths: rawWorkspace.validateCodePaths }
+      : {})
   };
 }
 

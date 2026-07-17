@@ -16,6 +16,14 @@ O objetivo nao e substituir `flow-review`, e sim detectar drift e claims fracos 
 
 **Principio central:** evidencia antes de afirmacoes, sempre.
 
+## Resolucao da Feature
+
+1. Aceite caminho explicito somente para `tasks/<feature>/` ou `tasks/<initiative>/features/<feature>/`.
+2. Aceite ID qualificado `initiative/feature` e resolva o diretorio nested correspondente.
+3. Para nome simples, procure nos layouts flat e nested. Em mais de um match, liste os IDs qualificados e peca ID ou path; nao audite uma feature escolhida por heuristica.
+4. Em nested, leia todos os arquivos Markdown diretamente em `tasks/<initiative>/` antes dos artefatos da feature.
+5. A verificacao e normalmente somente leitura. Se um relatorio persistente for solicitado, grave-o apenas no diretorio resolvido da feature, nunca no pai nem em um flat homonimo.
+
 ## Camada 1: Auditoria de Alinhamento
 
 Antes de concluir, revisar ou validar uma feature, verifique pelo menos estes eixos:
@@ -27,7 +35,8 @@ Antes de concluir, revisar ou validar uma feature, verifique pelo menos estes ei
 ## Fluxo de Auditoria
 
 1. Resolva o escopo.
-   - Use nome da feature ou caminho de `tasks/<name>/`.
+   - Use caminho explicito, ID qualificado ou nome simples conforme a resolucao acima.
+   - Registre o diretorio resolvido, o nome da feature e a iniciativa, quando houver.
 
 2. Leia o conjunto minimo de artefatos.
    - `_prd.md`
@@ -37,12 +46,17 @@ Antes de concluir, revisar ou validar uma feature, verifique pelo menos estes ei
    - ADRs
    - `reviews-NNN/`
    - artefatos de validacao, se existirem
+   - para nested, documentos Markdown do pai
 
 3. Compare os artefatos entre si e com o workspace.
    - Tarefas completas devem bater com `_tasks.md`.
    - Dependencias devem apontar para tarefas reais.
    - Reviews devem apontar para arquivos reais ou justificar `unknown`.
    - Validacao nao deve parecer concluida se execucao ou review ainda estao abertas.
+   - Em nested, confira se PRD, TechSpec e tasks da feature permanecem coerentes com objetivos, restricoes e roadmap do pai, sem exigir que copiem seus textos.
+   - Quando `initiative` ou `feature` aparecer no frontmatter de uma task, confira correspondencia com o path resolvido.
+   - Resolva dependencias de task somente dentro da feature; referencias entre features devem permanecer no roadmap da iniciativa.
+   - Trate `_prd.draft.md` e `_techspec.draft.md` como revisoes pendentes, nunca como substitutos dos canonicos, e nao os remova durante a auditoria.
 
 4. Reporte gaps por categoria.
    - **Completude**
