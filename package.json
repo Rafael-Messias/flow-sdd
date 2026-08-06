@@ -1,7 +1,7 @@
 {
   "name": "flow-sdd",
   "version": "0.3.0",
-  "description": "Installable flow-* skills package with project-local sync for Codex and Claude style workflows.",
+  "description": "Installable flow-* skills package for a governed Spec-Driven Development workflow.",
   "author": "Rafael Messias",
   "repository": {
     "type": "git",
