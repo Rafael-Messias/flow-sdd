@@ -1,6 +1,6 @@
 {
   "name": "flow-sdd",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Installable flow-* skills package for a governed Spec-Driven Development workflow.",
   "author": "Rafael Messias",
   "repository": {
