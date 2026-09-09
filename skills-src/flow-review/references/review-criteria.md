@@ -83,6 +83,9 @@ Melhorias menores, documentação ou nomenclatura. Opcional.
 - Abstrações vazando detalhes.
 - Acoplamento excessivo.
 - Padrões inconsistentes.
+- Arquivo, abstração ou ponto de composição fora do footprint nominal aprovado.
+- Item planejado ausente, ação divergente ou duplicidade de ownership entre tasks.
+- `CAP-###` ou `CMP-###` sem implementação identificável quando a feature usar rastreabilidade.
 
 ### 9. Operação
 
@@ -95,6 +98,7 @@ Melhorias menores, documentação ou nomenclatura. Opcional.
 ## Abordagem
 
 - Leia PRD e TechSpec antes do código.
+- Leia baseline e footprints das tasks quando existirem; a ausência continua válida para features legadas sem o gate `planning-ready`.
 - Revise por severidade.
 - Ignore estilo que linters pegam.
 - Dê sugestões acionáveis.

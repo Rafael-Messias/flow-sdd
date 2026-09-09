@@ -5,13 +5,15 @@ import { collectWorkflowVerification } from "../lib/workflow-verify.mjs";
 
 export async function runVerify({ options, context }) {
   const projectRoot = path.resolve(context.cwd, options.project ?? ".");
+  const gate = normalizeGate(options.gate);
   const loadedConfig = await loadProjectConfig(projectRoot);
   const config = normalizeProjectConfig(loadedConfig ?? {});
   const verification = await collectWorkflowVerification({
     projectRoot,
     feature: options.feature,
     initiative: options.initiative,
-    config
+    config,
+    gate
   });
 
   const payload = {
@@ -21,6 +23,7 @@ export async function runVerify({ options, context }) {
       profile: config.profile,
       tools: config.tools
     },
+    ...(gate ? { gate } : {}),
     ...verification
   };
 
@@ -33,16 +36,39 @@ export async function runVerify({ options, context }) {
   return payload.verdict === "PASS" ? 0 : 1;
 }
 
+function normalizeGate(rawGate) {
+  if (rawGate === undefined || rawGate === null || rawGate === "") {
+    return null;
+  }
+
+  const gate = String(rawGate).trim().toLowerCase();
+  if (gate !== "planning-ready") {
+    throw new Error(`Unsupported verification gate '${rawGate}'. Expected 'planning-ready'.`);
+  }
+  return gate;
+}
+
 function renderHumanVerify(payload, stdout) {
   stdout.write(`Project: ${payload.projectRoot}\n`);
   stdout.write(`Config file: ${payload.config.present ? "present" : "missing (using defaults)"}\n`);
   stdout.write(`Profile: ${payload.config.profile}\n`);
   stdout.write(`Tools: ${payload.config.tools.join(", ")}\n`);
   stdout.write(`Workspace mode: ${payload.workspace.mode}\n`);
+  if (payload.gate) {
+    stdout.write(`Gate: ${payload.gate}\n`);
+  }
   stdout.write(`Verdict: ${payload.verdict}\n`);
 
   if (payload.mode === "empty") {
-    stdout.write("\nNo workflow features found. Nothing to verify.\n");
+    stdout.write(payload.gate
+      ? "\nNo workflow features found. The requested gate cannot pass.\n"
+      : "\nNo workflow features found. Nothing to verify.\n");
+    if (payload.findings) {
+      renderCategory("Completeness", payload.findings.completeness, stdout);
+      renderCategory("Correctness", payload.findings.correctness, stdout);
+      renderCategory("Coherence", payload.findings.coherence, stdout);
+      renderCategory("Warnings", payload.findings.warnings, stdout);
+    }
     stdout.write(`Next step: ${formatNextStep(payload.nextStep)}\n`);
     return;
   }

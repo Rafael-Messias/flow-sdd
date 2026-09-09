@@ -32,6 +32,7 @@ Apresente abordagens:
 
 Refine a abordagem escolhida:
 - Confirme limites de escopo.
+- Confirme a fronteira de cada capacidade e o criterio observavel que demonstrara seu resultado, sem antecipar a implementacao.
 - Confirme prioridades e se existe necessidade real de entrega incremental, rollout ou ativação controlada.
 - Valide métricas de sucesso.
 - Resolva perguntas em aberto.

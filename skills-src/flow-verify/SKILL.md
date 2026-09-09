@@ -1,6 +1,6 @@
 ---
 name: flow-verify
-description: Verifica alinhamento entre PRD, TechSpec, tarefas, reviews, validacao e codigo, alem de exigir evidência fresca antes de qualquer afirmação de conclusão, correção, aprovação, commit ou PR. Use antes de `flow-review`, antes de fechar uma feature e sempre que houver risco de drift entre artefatos e implementacao. Não use no planejamento inicial.
+description: Verifica alinhamento entre PRD, baseline, TechSpec, tarefas, reviews, validacao e codigo, alem de exigir evidencia fresca antes de afirmacoes de conclusao. Use no gate planning-ready quando solicitado, antes de flow-review, antes de fechar uma feature e quando houver risco de drift. Nao use para criar o planejamento.
 ---
 
 # Verificacao de Alinhamento e Evidencia
@@ -28,7 +28,7 @@ O objetivo nao e substituir `flow-review`, e sim detectar drift e claims fracos 
 
 Antes de concluir, revisar ou validar uma feature, verifique pelo menos estes eixos:
 
-- **completude**: PRD, TechSpec, `_tasks.md`, tarefas, reviews e validacao existem quando deveriam existir;
+- **completude**: PRD, baseline quando exigido, TechSpec, `_tasks.md`, tarefas, reviews e validacao existem quando deveriam existir;
 - **corretude**: frontmatters, referencias de arquivo, status e comandos de verificacao fazem sentido;
 - **coerencia**: PRD, TechSpec, tarefas e codigo contam a mesma historia sem drift estrutural.
 
@@ -40,6 +40,7 @@ Antes de concluir, revisar ou validar uma feature, verifique pelo menos estes ei
 
 2. Leia o conjunto minimo de artefatos.
    - `_prd.md`
+   - `_baseline.md`, quando existir ou quando o gate for solicitado
    - `_techspec.md`
    - `_tasks.md`
    - `task_NN.md`
@@ -56,12 +57,13 @@ Antes de concluir, revisar ou validar uma feature, verifique pelo menos estes ei
    - Em nested, confira se PRD, TechSpec e tasks da feature permanecem coerentes com objetivos, restricoes e roadmap do pai, sem exigir que copiem seus textos.
    - Quando `initiative` ou `feature` aparecer no frontmatter de uma task, confira correspondencia com o path resolvido.
    - Resolva dependencias de task somente dentro da feature; referencias entre features devem permanecer no roadmap da iniciativa.
-   - Trate `_prd.draft.md` e `_techspec.draft.md` como revisoes pendentes, nunca como substitutos dos canonicos, e nao os remova durante a auditoria.
+   - Trate `_prd.draft.md`, `_baseline.draft.md` e `_techspec.draft.md` como revisoes pendentes, nunca como substitutos dos canonicos, e nao os remova durante a auditoria.
 
 4. Reporte gaps por categoria.
    - **Completude**
    - **Corretude**
    - **Coerencia**
+   - **Warnings** para lacunas justificadas e nao bloqueantes
 
 5. Recomende o proximo passo.
    - `flow-tasks`
@@ -70,6 +72,25 @@ Antes de concluir, revisar ou validar uma feature, verifique pelo menos estes ei
    - `flow-fix-review`
    - `flow-validation-plan`
    - ou bloqueio manual quando houver inconsistencia estrutural
+
+## Gate Planning Ready Opcional
+
+Execute esta camada somente quando o usuario ou o fluxo pedir `planning-ready`. Sem esse pedido, artefatos legados sem IDs ou baseline continuam validos segundo a auditoria existente.
+
+1. Valide completude semantica.
+   - PRD com `CAP-###` unicos, criterios observaveis e sem placeholders.
+   - Baseline canonico com `EVD-###` e `ABS-###` reproduziveis; qualquer draft pendente e erro de completude.
+   - TechSpec com `CMP-###`, Deltas Tecnicos e footprint nominal sem globs nem placeholders.
+   - Tasks com listas `capabilities` e `components` e uma tabela `Footprint Autorizado`.
+2. Valide corretude e referencias.
+   - IDs nao podem ser duplicados, desconhecidos ou reutilizados com outro significado.
+   - Toda CAP deve chegar a ao menos um CMP e uma task; todo CMP deve referenciar CAP e EVD/ABS existentes.
+   - Toda linha de footprint usa categoria `file`, `abstraction` ou `composition` e acao `create`, `modify` ou `remove`.
+3. Valide coerencia nominal.
+   - Compare as tuplas `Componente, Categoria, Acao, Identificador nominal` da TechSpec com a uniao das tasks.
+   - Itens ausentes, extras ou duplicados sem justificativa sao falha.
+   - Depois da implementacao, compare tambem arquivos, abstracoes e pontos de composicao reais com o conjunto aprovado.
+4. Reporte nas categorias `completeness`, `correctness`, `coherence` e `warnings`, preservando o formato de saida solicitado pelo chamador.
 
 ## Lei de Ferro
 

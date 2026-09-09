@@ -1,37 +1,78 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
+import { collectPlanningReadiness } from "./planning-readiness.mjs";
 import { collectWorkflowStatus } from "./workflow-status.mjs";
 
-export async function collectWorkflowVerification({ projectRoot, feature, initiative, config = {} }) {
+export async function collectWorkflowVerification({ projectRoot, feature, initiative, config = {}, gate = null }) {
   const status = await collectWorkflowStatus({ projectRoot, feature, initiative, config });
   const validateCodePaths = status.workspace.validateCodePaths === true;
 
   if (status.mode === "empty") {
+    if (gate === "planning-ready") {
+      const findings = {
+        completeness: ["Planning Ready requires at least one workflow feature under tasks/."],
+        correctness: [],
+        coherence: [],
+        warnings: []
+      };
+      const counts = { completeness: 1, correctness: 0, coherence: 0, warnings: 0 };
+      return {
+        mode: "empty",
+        workspace: status.workspace,
+        verdict: "FAIL",
+        workflowRoots: status.workflowRoots,
+        features: [],
+        nextStep: status.nextStep,
+        gate,
+        findings,
+        counts,
+        planningReadiness: {
+          gate,
+          verdict: "FAIL",
+          findings,
+          counts,
+          traceability: {
+            capabilities: [],
+            evidence: [],
+            absenceSearches: [],
+            components: [],
+            taskCapabilityReferences: [],
+            taskComponentReferences: []
+          },
+          footprint: {
+            techspec: { items: [], byComponent: {} },
+            tasks: { items: [], byComponent: {} }
+          }
+        }
+      };
+    }
     return {
       mode: "empty",
       workspace: status.workspace,
       verdict: "PASS",
       workflowRoots: status.workflowRoots,
       features: [],
-      nextStep: status.nextStep
+      nextStep: status.nextStep,
+      ...(gate ? { gate } : {})
     };
   }
 
   if (status.mode === "feature") {
-    const report = await verifyFeature(status.feature, projectRoot, status.workspace, validateCodePaths);
+    const report = await verifyFeature(status.feature, projectRoot, status.workspace, validateCodePaths, gate);
     return {
       mode: "feature",
       workspace: status.workspace,
       verdict: report.verdict,
       workflowRoots: status.workflowRoots,
-      feature: report
+      feature: report,
+      ...(gate ? { gate } : {})
     };
   }
 
   const features = [];
   for (const item of status.features) {
-    features.push(await verifyFeature(item, projectRoot, status.workspace, validateCodePaths));
+    features.push(await verifyFeature(item, projectRoot, status.workspace, validateCodePaths, gate));
   }
 
   return {
@@ -40,11 +81,12 @@ export async function collectWorkflowVerification({ projectRoot, feature, initia
     verdict: features.every((item) => item.verdict === "PASS") ? "PASS" : "FAIL",
     workflowRoots: status.workflowRoots,
     features,
-    nextStep: status.nextStep
+    nextStep: status.nextStep,
+    ...(gate ? { gate } : {})
   };
 }
 
-async function verifyFeature(feature, projectRoot, workspace, validateCodePaths) {
+async function verifyFeature(feature, projectRoot, workspace, validateCodePaths, gate) {
   const findings = {
     completeness: [],
     correctness: [],
@@ -65,6 +107,10 @@ async function verifyFeature(feature, projectRoot, workspace, validateCodePaths)
 
   if (!feature.artifacts.prdPresent) {
     findings.completeness.push("Missing _prd.md.");
+  }
+
+  for (const draft of feature.drafts.pending) {
+    findings.completeness.push(`Pending planning draft ${draft} must be promoted before verification can pass.`);
   }
 
   if (!feature.artifacts.techspecPresent) {
@@ -229,6 +275,15 @@ async function verifyFeature(feature, projectRoot, workspace, validateCodePaths)
     findings.warnings.push(warning);
   }
 
+  const planningReadiness = gate === "planning-ready"
+    ? await collectPlanningReadiness({ featureDirectory: feature.directory })
+    : null;
+  if (planningReadiness) {
+    for (const category of Object.keys(findings)) {
+      findings[category].push(...planningReadiness.findings[category]);
+    }
+  }
+
   const counts = {
     completeness: findings.completeness.length,
     correctness: findings.correctness.length,
@@ -253,7 +308,8 @@ async function verifyFeature(feature, projectRoot, workspace, validateCodePaths)
     counts,
     projects: feature.projects,
     artifacts: feature.artifacts,
-    nextStep: feature.nextStep
+    nextStep: feature.nextStep,
+    ...(planningReadiness ? { planningReadiness } : {})
   };
 }
 

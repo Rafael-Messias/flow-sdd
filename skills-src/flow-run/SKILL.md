@@ -15,6 +15,7 @@ Execute todas as tarefas pendentes de um PRD sem deixar o histórico de uma tare
 - Opcional: caminho da memória compartilhada.
 - Opcional: padrão de caminho da memória da tarefa atual.
 - Opcional: escopo de revisão para `flow-review`.
+- Opcional: exigir o gate `planning-ready` antes da execução.
 
 ## Resolução da Feature
 
@@ -37,8 +38,10 @@ Leia `references/context-isolation.md` antes de despachar a primeira tarefa.
 1. Resolva o diretório do PRD.
    - Aplique a precedência de caminho explícito, ID qualificado e nome simples definida acima.
    - Verifique o diretório e `_tasks.md`.
-   - Identifique `_prd.md`, `_techspec.md` e `adrs/`.
+   - Identifique `_prd.md`, `_baseline.md`, `_techspec.md`, drafts e `adrs/`.
+   - Se `_prd.draft.md`, `_baseline.draft.md` ou `_techspec.draft.md` existir, pare: a fase de planejamento correspondente ainda está aberta.
    - Registre o ID qualificado e os documentos Markdown do pai, quando houver.
+   - Quando o usuário solicitar rigor semântico, rode `flow-sdd verify --project <workspace> --feature <id-ou-path> --gate planning-ready` e só prossiga com `PASS`.
 
 2. Descubra tarefas executáveis.
    - Leia `_tasks.md` e arquivos referenciados.
@@ -55,6 +58,7 @@ Leia `references/context-isolation.md` antes de despachar a primeira tarefa.
    - Inicie um worker isolado para exatamente uma tarefa.
    - Instrua o worker a usar `flow-run-task`.
    - Passe especificação da tarefa, diretório do PRD, arquivo da tarefa, `_tasks.md`, auto-commit e memórias opcionais.
+   - Passe por caminho `_baseline.md`, `_techspec.md` e o arquivo da task para que o worker valide `CAP-###`, `CMP-###` e seu footprint sem copiar documentos longos.
    - Passe também o ID qualificado e os caminhos dos documentos pai; não deixe o worker resolver novamente por nome simples.
    - Aguarde terminar antes da próxima.
    - Verifique tracking após cada worker e registre resultado: concluída, bloqueada ou falhou.
@@ -65,6 +69,7 @@ Leia `references/context-isolation.md` antes de despachar a primeira tarefa.
    - Se auto-commit estiver ligado, confirme commit da tarefa ou justificativa.
    - Se desligado, mantenha o diff acumulado.
    - Não reverta mudanças não relacionadas do usuário.
+   - Quando houver footprint nominal, confirme após cada worker que o resultado real permaneceu dentro do subconjunto da task; pare no primeiro drift.
 
 6. Rode a rodada de revisao.
    - Após todas as tarefas, inicie worker fresco para revisão.
@@ -98,6 +103,8 @@ ID qualificado, se houver: <initiative/feature-ou-vazio>
 Caminho do arquivo da tarefa: <task-file>
 Caminho da lista mestre: <prd-dir>/_tasks.md
 Modo de auto-commit: <enabled|disabled>
+Baseline tecnico: <prd-dir>/_baseline.md quando existir
+TechSpec e footprint nominal: <prd-dir>/_techspec.md
 Diretório de memória do fluxo: <opcional>
 Memória compartilhada do fluxo: <opcional>
 Memória da tarefa atual: <opcional>
@@ -136,6 +143,7 @@ Se houver artefatos preliminares como _test_plan.preliminary.md e _validation_sc
 - Toda tarefa pendente inicial foi concluída ou o loop parou no primeiro bloqueio.
 - Cada tarefa rodou em contexto fresco distinto.
 - Arquivos de tracking refletem apenas trabalho realmente concluído.
+- Quando declarado, o footprint real de cada task e do conjunto executado coincide nominalmente com o planejamento aprovado.
 - `flow-review` rodou apos as tarefas ou o motivo de nao rodar esta explicito.
 - Quando a revisao terminou sem issues abertas e o usuario pediu o plano final, `flow-validation-plan` rodou em worker fresco distinto.
 - A saída final traz evidência suficiente do que mudou e do que resta.

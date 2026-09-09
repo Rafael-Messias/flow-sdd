@@ -33,13 +33,14 @@ Recommended habit:
 1. `flow-explore` when discovery is needed.
 2. `flow-doc-workshop` for generic repository documents outside the SDD core.
 3. `flow-initiative` when the demand needs multiple independently planned features.
-4. `flow-plan` for the PRD + TechSpec + task generation of one feature.
-5. Optionally accept the `preliminary` validation draft that `flow-plan` can offer right after validated tasks.
-6. `flow-run` or `flow-run-task` for implementation.
-7. `flow-sdd verify` before `flow-review`.
-8. `flow-fix-review` when review rounds create issues.
-9. Accept the final `flow-validation-plan` when execution is done and review is clean.
-10. `flow-verify` before any completion or merge claim.
+4. `flow-micro-task` for a bounded technical change, or `flow-plan` for the full PRD + TechSpec + task chain.
+5. Optionally run `flow-sdd verify --gate planning-ready` when semantic traceability is required.
+6. Optionally accept the `preliminary` validation draft that `flow-plan` can offer right after validated tasks.
+7. `flow-run` or `flow-run-task` for implementation.
+8. `flow-sdd verify` before `flow-review`.
+9. `flow-fix-review` when review rounds create issues.
+10. Accept the final `flow-validation-plan` when execution is done and review is clean.
+11. `flow-verify` before any completion or merge claim.
 
 ## Codex example
 
@@ -79,6 +80,14 @@ Use `flow-plan` when:
 - the team wants the full PRD -> TechSpec -> tasks chain
 - the team may benefit from an optional validation draft before implementation starts
 
+Use `flow-micro-task` when:
+
+- the change has one small result and a known architectural boundary
+- its files, abstractions, and composition points can be named before implementation
+- each affected repository can receive a small, explicit task without changing a cross-repository contract
+
+Use `flow-plan` instead when the change adds a product feature or UI flow, evolves a cross-repository contract, requires migration/backfill or coordinated rollout, or has an uncertain footprint. `flow-micro-task` performs this classification before it writes artifacts.
+
 Use `flow-doc-workshop` when:
 
 - the repo needs a `README`, runbook, onboarding doc, migration guide, short `RFC`, or standalone `ADR`
@@ -107,6 +116,7 @@ Use these to keep the workflow consultable:
 npx flow-sdd status --project . --feature shopping-cart
 npx flow-sdd next --project . --feature shopping-cart
 npx flow-sdd verify --project . --feature shopping-cart
+npx flow-sdd verify --project . --feature shopping-cart --gate planning-ready
 npx flow-sdd status --project . --initiative commerce
 ```
 
@@ -127,6 +137,8 @@ tasks/<initiative>/features/<feature>/
 
 Existing features can remain flat. Use the nested layout only when initiative-level context and sequencing add value; no migration is required.
 
+The `planning-ready` gate is also optional. Existing artifacts without `CAP/EVD/ABS/CMP` remain valid under the default audit; use the gate when the team wants semantic traceability and exact footprint coverage before execution.
+
 ## Multi-project onboarding
 
 Use this when one feature spans more than one repository or service.
@@ -136,3 +148,5 @@ Use this when one feature spans more than one repository or service.
 3. Ask `flow-plan` or `flow-tasks` to include project ownership in task files.
 4. Use `flow-sdd projects --feature <name>` to inspect grouped progress.
 5. Use `flow-sdd impact --feature <name>` and `flow-sdd contracts --feature <name>` when the feature crosses service boundaries.
+
+Optional context files can be configured globally or per project with `contextFiles`, `ruleSet`, `ruleFiles`, `contextChecks`, and `canonicalExamples`; `workspace.rulesRoot` supplies the base directory for rule files. Repositories that omit these fields continue to use the basic flow.

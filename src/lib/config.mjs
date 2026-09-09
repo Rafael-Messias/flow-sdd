@@ -54,7 +54,8 @@ export function normalizeProjectConfig(rawConfig) {
     aliases: rawConfig.aliases ?? profilePreset.aliases ?? DEFAULT_PROJECT_CONFIG.aliases,
     defaultLanguage: normalizeLanguage(rawConfig.defaultLanguage ?? DEFAULT_PROJECT_CONFIG.defaultLanguage),
     rules: normalizeRules(rawConfig.rules ?? DEFAULT_PROJECT_CONFIG.rules),
-    context: normalizeContext(rawConfig.context ?? DEFAULT_PROJECT_CONFIG.context)
+    context: normalizeContext(rawConfig.context ?? DEFAULT_PROJECT_CONFIG.context),
+    ...normalizeContextExtensions(rawConfig)
   };
 }
 
@@ -91,7 +92,8 @@ function normalizeWorkspace(rawWorkspace) {
     mode: rawWorkspace.mode === "multi-project" ? "multi-project" : "single",
     ...(typeof rawWorkspace.validateCodePaths === "boolean"
       ? { validateCodePaths: rawWorkspace.validateCodePaths }
-      : {})
+      : {}),
+    ...normalizeOptionalPathProperty("rulesRoot", rawWorkspace.rulesRoot)
   };
 }
 
@@ -115,11 +117,89 @@ function normalizeProjects(rawProjects) {
     normalized[projectName] = {
       ...(pathValue ? { path: pathValue } : {}),
       ...(typeValue ? { type: typeValue } : {}),
-      ...(stackValue ? { stack: stackValue } : {})
+      ...(stackValue ? { stack: stackValue } : {}),
+      ...normalizeContextExtensions(rawProject)
     };
   }
 
   return normalized;
+}
+
+function normalizeContextExtensions(rawValue) {
+  if (!rawValue || typeof rawValue !== "object" || Array.isArray(rawValue)) {
+    return {};
+  }
+
+  const normalized = {};
+  for (const field of ["contextFiles", "ruleSet", "ruleFiles", "canonicalExamples"]) {
+    const entries = normalizeStringList(rawValue[field]);
+    if (entries.length > 0) {
+      normalized[field] = entries;
+    }
+  }
+
+  const contextChecks = normalizeContextChecks(rawValue.contextChecks);
+  if (contextChecks.length > 0) {
+    normalized.contextChecks = contextChecks;
+  }
+
+  return normalized;
+}
+
+function normalizeContextChecks(rawChecks) {
+  const checks = Array.isArray(rawChecks)
+    ? rawChecks
+    : rawChecks === null || rawChecks === undefined || rawChecks === ""
+      ? []
+      : [rawChecks];
+  const normalized = [];
+
+  for (const rawCheck of checks) {
+    if (typeof rawCheck === "string") {
+      const checkPath = rawCheck.trim();
+      if (checkPath) {
+        normalized.push({ path: checkPath, markers: [] });
+      }
+      continue;
+    }
+
+    if (!rawCheck || typeof rawCheck !== "object" || Array.isArray(rawCheck)) {
+      continue;
+    }
+
+    const checkPath = String(rawCheck.path ?? rawCheck.file ?? "").trim();
+    if (!checkPath) {
+      continue;
+    }
+    normalized.push({
+      path: checkPath,
+      markers: normalizeStringList(
+        rawCheck.markers
+        ?? rawCheck.requiredMarkers
+        ?? rawCheck.contains
+        ?? rawCheck.includes
+        ?? rawCheck.marker
+      )
+    });
+  }
+
+  return normalized;
+}
+
+function normalizeStringList(rawValue) {
+  if (rawValue === null || rawValue === undefined || rawValue === "") {
+    return [];
+  }
+
+  const values = Array.isArray(rawValue) ? rawValue : [rawValue];
+  return [...new Set(values.map((entry) => String(entry).trim()).filter(Boolean))];
+}
+
+function normalizeOptionalPathProperty(name, rawValue) {
+  if (typeof rawValue !== "string" || !rawValue.trim()) {
+    return {};
+  }
+  return { [name]: rawValue.trim() };
 }
 
 function normalizeToolTargets(rawToolTargets) {

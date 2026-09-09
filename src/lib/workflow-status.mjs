@@ -17,7 +17,11 @@ const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const FEATURE_ARTIFACT_FILES = new Set([
   "_idea.md",
   "_prd.md",
+  "_prd.draft.md",
+  "_baseline.md",
+  "_baseline.draft.md",
   "_techspec.md",
+  "_techspec.draft.md",
   "_tasks.md",
   "_impact-map.md",
   "_contracts.md",
@@ -262,7 +266,11 @@ async function inspectFeatureDirectory(
     artifacts: {
       ideaPresent: files.includes("_idea.md"),
       prdPresent: files.includes("_prd.md"),
+      baselinePresent: files.includes("_baseline.md"),
       techspecPresent: files.includes("_techspec.md"),
+      prdDraftPresent: files.includes("_prd.draft.md"),
+      baselineDraftPresent: files.includes("_baseline.draft.md"),
+      techspecDraftPresent: files.includes("_techspec.draft.md"),
       tasksMasterPresent: files.includes("_tasks.md"),
       impactMapPresent: files.includes("_impact-map.md"),
       contractsPresent: files.includes("_contracts.md"),
@@ -272,6 +280,7 @@ async function inspectFeatureDirectory(
         ? await countMatchingFiles(path.join(featureDir, "adrs"), ADR_FILE_PATTERN)
         : 0
     },
+    drafts: buildDraftStatus(files),
     tasks: {
       total: taskSummaries.length,
       counts: taskCounts,
@@ -1046,8 +1055,16 @@ function countReviewStatuses(reviews) {
 }
 
 function derivePhase(summary) {
+  if (summary.drafts.prdPresent) {
+    return "needs-prd";
+  }
+
   if (!summary.artifacts.prdPresent) {
     return "needs-prd";
+  }
+
+  if (summary.drafts.baselinePresent || summary.drafts.techspecPresent) {
+    return "needs-techspec";
   }
 
   if (!summary.artifacts.techspecPresent) {
@@ -1109,6 +1126,10 @@ function hasExecutableTask(summary) {
 
 function deriveBlockers(summary) {
   const blockers = [];
+
+  for (const draft of summary.drafts.pending) {
+    blockers.push(`Pending planning draft ${draft} must be approved and promoted before the workflow can advance.`);
+  }
 
   if (!summary.artifacts.prdPresent) {
     blockers.push("Missing _prd.md.");
@@ -1195,12 +1216,16 @@ function deriveNextStep(summary) {
     case "needs-prd":
       return {
         command: `flow-plan ${featureId}`,
-        reason: "The workflow has not produced a PRD yet."
+        reason: summary.drafts.prdPresent
+          ? "A PRD draft is pending approval and safe promotion."
+          : "The workflow has not produced a PRD yet."
       };
     case "needs-techspec":
       return {
         command: `flow-techspec ${featureId}`,
-        reason: "A PRD exists, but the TechSpec is missing."
+        reason: summary.drafts.baselinePresent || summary.drafts.techspecPresent
+          ? "A baseline or TechSpec draft is pending approval and safe promotion."
+          : "A PRD exists, but the TechSpec is missing."
       };
     case "needs-tasks":
       return {
@@ -1264,6 +1289,23 @@ function deriveNextStep(summary) {
         reason: "Manual follow-up required."
       };
   }
+}
+
+function buildDraftStatus(files) {
+  const draftSpecs = [
+    ["prdPresent", "_prd.draft.md"],
+    ["baselinePresent", "_baseline.draft.md"],
+    ["techspecPresent", "_techspec.draft.md"]
+  ];
+  const pending = draftSpecs.filter(([, fileName]) => files.includes(fileName)).map(([, fileName]) => fileName);
+
+  return {
+    prdPresent: files.includes("_prd.draft.md"),
+    baselinePresent: files.includes("_baseline.draft.md"),
+    techspecPresent: files.includes("_techspec.draft.md"),
+    pending,
+    count: pending.length
+  };
 }
 
 function pickNextExecutableTask(summary) {

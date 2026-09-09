@@ -31,7 +31,7 @@ Revise uma implementação de PRD e produza um diretório de rodada que `flow-fi
    - Determine `<diretório-resolvido>/reviews-NNN/` com zero à esquerda. Não crie ainda; espere confirmar issues.
 
 2. Identifique o escopo.
-   - Leia `_prd.md`, `_techspec.md` e `_tasks.md` para entender intenção.
+   - Leia `_prd.md`, `_baseline.md`, `_techspec.md` e `_tasks.md` para entender intenção e evidências.
    - Leia ADRs em `<diretório-resolvido>/adrs/`.
    - Em nested, use o contexto pai para verificar coerência com objetivos e restrições da iniciativa, mantendo os achados da feature separados.
    - Se PRD e TechSpec faltarem, avise que a revisão terá apenas contexto de qualidade de código.
@@ -44,6 +44,9 @@ Revise uma implementação de PRD e produza um diretório de rodada que `flow-fi
    - Se o escopo tiver mais de 15 arquivos, priorize arquivos centrais antes de leituras profundas.
    - Leia cada arquivo priorizado por completo antes de concluir.
    - Valide requisitos do PRD/TechSpec quando disponíveis.
+   - Quando houver rastreabilidade semântica, confira capacidades `CAP-###`, componentes `CMP-###` e a cobertura pelas tasks.
+   - Compare o diff, símbolos e registros de composição reais com o `Footprint Arquitetural Nominal` e com os subconjuntos autorizados nas tasks.
+   - Trate item planejado ausente, item extra, ação divergente ou duplicidade não justificada como issue. Se o item extra for legitimamente necessário, a ação recomendada é revisar TechSpec/tasks antes de aceitá-lo.
    - Avalie: segurança, correção, concorrência, performance, erros, qualidade, testes, arquitetura e operação.
    - Registre issues por severidade: critical, high, medium, low.
    - Para cada issue: caminho relativo, linha aproximada, severidade, título até 72 caracteres e comentário acionável.
@@ -127,6 +130,7 @@ Revise uma implementação de PRD e produza um diretório de rodada que `flow-fi
 - `_meta.md` deve ser parseável por `reviews.ReadRoundMeta()`.
 - Não crie rodada vazia.
 - Não modifique código.
+- Não normalize drift arquitetural como melhoria implícita: footprint novo exige novo planejamento.
 - Não chame scripts de provider nem `gh`.
 - O texto livre de issues e resumo deve seguir a prioridade: idioma pedido pelo usuario, depois idioma padrao do projeto, depois `pt-BR`.
 

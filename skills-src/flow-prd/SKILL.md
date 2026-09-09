@@ -87,6 +87,8 @@ Crie uma tarefa para cada etapa e conclua em ordem:
    - Quando houver `_initiative_prd.md`, referencie objetivos ou restrições do PRD pai por caminho ou seção; não copie seu conteúdo para o PRD da feature.
    - Aplique YAGNI: remova tudo que nao pertence ao menor recorte viavel desta entrega.
    - O PRD deve descrever capacidades do usuário e resultados de negócio.
+   - Crie a seção "Matriz de Capacidades" com um `CAP-###` único para cada capacidade dentro do escopo, incluindo resultado de usuário ou negócio, critério observável e origem no PRD.
+   - Preserve IDs existentes em atualizações. Não renumere para fechar lacunas, não reutilize um ID para outro significado e não associe `CAP-###` a não objetivos.
    - Em multi-project, preencha a seção de sistemas ou projetos impactados quando ela fizer sentido para a entrega.
    - So descreva rollout, fases de liberacao ou estrategia incremental quando isso realmente fizer parte da entrega.
    - Não inclua bancos, APIs, estrutura de código, frameworks, estratégia de testes ou decisões arquiteturais.
@@ -141,4 +143,5 @@ Crie uma tarefa para cada etapa e conclua em ordem:
 - `_idea.md` acelera o contexto quando existir.
 - O PRD alimenta `flow-techspec`; foque em O QUE e POR QUE.
 - Todo PRD deve seguir o template canônico.
+- PRDs novos devem tornar as capacidades rastreáveis por `CAP-###`; documentos legados sem a matriz continuam utilizáveis enquanto o gate `planning-ready` não for solicitado.
 - Todo conteúdo produzido por esta skill deve seguir a prioridade: idioma pedido pelo usuário, depois idioma padrão do projeto, depois `pt-BR`.

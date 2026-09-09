@@ -9,6 +9,8 @@ import {
   resolveToolDestinations
 } from "./manifest.mjs";
 
+const TEXT_EXTENSIONS = new Set([".md", ".yaml", ".yml", ".json", ".txt"]);
+
 export async function syncProjectSkills({ packageRoot, projectRoot, config }) {
   const normalizedConfig = { ...DEFAULT_PROJECT_CONFIG, ...config };
   const selectedSkills = new Set(normalizedConfig.skills);
@@ -46,7 +48,7 @@ export async function syncProjectSkills({ packageRoot, projectRoot, config }) {
   return { config: normalizedConfig };
 }
 
-export async function getInstalledSkillStatus({ projectRoot, config }) {
+export async function getInstalledSkillStatus({ projectRoot, packageRoot = null, config }) {
   const tools = [];
   const normalizedConfig = { ...DEFAULT_PROJECT_CONFIG, ...config };
   const toolDestinations = resolveToolDestinations(normalizedConfig.toolTargets);
@@ -66,17 +68,22 @@ export async function getInstalledSkillStatus({ projectRoot, config }) {
         continue;
       }
 
-      skills.push({
+      const canonicalTarget = path.join(destinationRoot, skill.canonical);
+      skills.push(await inspectInstalledSkill({
         name: skill.canonical,
-        present: await pathExists(path.join(destinationRoot, skill.canonical))
-      });
+        targetDir: canonicalTarget,
+        sourceDir: packageRoot ? path.join(packageRoot, "skills-src", skill.canonical) : null,
+        transform: buildTransforms(normalizedConfig).canonical(skill)
+      }));
 
       if (normalizedConfig.aliases) {
         for (const alias of skill.aliases) {
-          skills.push({
+          skills.push(await inspectInstalledSkill({
             name: alias,
-            present: await pathExists(path.join(destinationRoot, alias))
-          });
+            targetDir: path.join(destinationRoot, alias),
+            sourceDir: packageRoot ? path.join(packageRoot, "skills-src", skill.canonical) : null,
+            transform: buildTransforms(normalizedConfig).alias(skill, alias)
+          }));
         }
       }
     }
@@ -146,7 +153,136 @@ function injectProjectOverlay(contents, config) {
     }
   }
 
+  if (config.workspace?.rulesRoot) {
+    sections.push("");
+    sections.push("### Configured Rules Root");
+    sections.push(`- ${config.workspace.rulesRoot}`);
+  }
+
+  appendContextExtensionOverlay(sections, "Workspace", config);
+  for (const [projectName, projectConfig] of Object.entries(config.projects ?? {}).sort(([left], [right]) => left.localeCompare(right))) {
+    appendContextExtensionOverlay(sections, `Project ${projectName}`, projectConfig);
+  }
+
   return `${contents.trimEnd()}\n\n${sections.join("\n")}\n`;
+}
+
+function appendContextExtensionOverlay(sections, label, extension) {
+  const entries = [
+    ["Rule set", extension.ruleSet],
+    ["Rule files", extension.ruleFiles],
+    ["Context files", extension.contextFiles],
+    ["Canonical examples", extension.canonicalExamples]
+  ].filter(([, values]) => Array.isArray(values) && values.length > 0);
+  const checks = Array.isArray(extension.contextChecks) ? extension.contextChecks : [];
+
+  if (entries.length === 0 && checks.length === 0) {
+    return;
+  }
+  sections.push("");
+  sections.push(`### ${label} Context Sources`);
+  for (const [entryLabel, values] of entries) {
+    sections.push(`- ${entryLabel}: ${values.join(" | ")}`);
+  }
+  for (const check of checks) {
+    const markerSuffix = check.markers?.length ? ` (markers: ${check.markers.join(" | ")})` : "";
+    sections.push(`- Context check: ${check.path}${markerSuffix}`);
+  }
+}
+
+async function inspectInstalledSkill({ name, targetDir, sourceDir, transform }) {
+  const targetStats = await tryLstat(targetDir);
+  const present = Boolean(targetStats);
+  if (!present || !sourceDir) {
+    return { name, present, drifted: false, differences: emptyDifferences() };
+  }
+  if (!targetStats.isDirectory()) {
+    return {
+      name,
+      present: true,
+      drifted: true,
+      differences: { missing: [], unexpected: [], changed: ["<skill-directory>"] }
+    };
+  }
+  const differences = await compareSkillDirectory({ sourceDir, targetDir, transform });
+  return {
+    name,
+    present,
+    drifted: differences.missing.length + differences.unexpected.length + differences.changed.length > 0,
+    differences
+  };
+}
+
+export async function compareSkillDirectory({ sourceDir, targetDir, transform = null }) {
+  const expected = await readDirectoryTree(sourceDir, { transform });
+  const targetStats = await tryLstat(targetDir);
+  if (!targetStats?.isDirectory()) {
+    return { missing: sortedMapKeys(expected), unexpected: [], changed: ["<skill-directory>"] };
+  }
+  const installed = await readDirectoryTree(targetDir);
+  const missing = [];
+  const unexpected = [];
+  const changed = [];
+
+  for (const [relativePath, expectedContents] of expected) {
+    if (!installed.has(relativePath)) {
+      missing.push(relativePath);
+    } else if (!expectedContents.equals(installed.get(relativePath))) {
+      changed.push(relativePath);
+    }
+  }
+  for (const relativePath of installed.keys()) {
+    if (!expected.has(relativePath)) {
+      unexpected.push(relativePath);
+    }
+  }
+  return {
+    missing: missing.sort(),
+    unexpected: unexpected.sort(),
+    changed: changed.sort()
+  };
+}
+
+async function readDirectoryTree(rootDir, { transform = null } = {}) {
+  const files = new Map();
+  await visit(rootDir, "");
+  return files;
+
+  async function visit(currentDir, relativeDir) {
+    const entries = await fs.readdir(currentDir, { withFileTypes: true });
+    for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
+      const absolutePath = path.join(currentDir, entry.name);
+      const relativePath = path.join(relativeDir, entry.name).split(path.sep).join("/");
+      if (entry.isDirectory()) {
+        await visit(absolutePath, relativePath);
+        continue;
+      }
+      let contents = await fs.readFile(absolutePath);
+      if (transform && TEXT_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+        contents = Buffer.from(transform(contents.toString("utf8"), absolutePath), "utf8");
+      }
+      files.set(relativePath, contents);
+    }
+  }
+}
+
+function emptyDifferences() {
+  return { missing: [], unexpected: [], changed: [] };
+}
+
+async function tryLstat(targetPath) {
+  try {
+    return await fs.lstat(targetPath);
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+}
+
+function sortedMapKeys(map) {
+  return [...map.keys()].sort((left, right) => left.localeCompare(right));
 }
 
 async function removeManagedSkillDirectories(destinationRoot) {

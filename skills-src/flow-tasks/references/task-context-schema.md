@@ -11,6 +11,27 @@ Metadados de tarefa são lidos diretamente do YAML frontmatter do arquivo `task_
 - `complexity`: deve ser `low`, `medium`, `high` ou `critical`.
 - `dependencies`: lista YAML de tarefas que precisam ser concluídas antes. Use `[]` quando não houver dependências.
 
+Quando a feature usar rastreabilidade semântica ou o gate `planning-ready`, também são obrigatórios:
+
+- `capabilities`: lista de IDs `CAP-###` existentes no PRD.
+- `components`: lista de IDs `CMP-###` existentes na TechSpec.
+- seção corporal `## Footprint Autorizado`: tabela com `Componente`, `Categoria`, `Ação` e `Identificador nominal`, copiando um subconjunto exato da TechSpec.
+
+IDs devem casar com `^CAP-\d{3,}$` e `^CMP-\d{3,}$`, ser únicos em suas matrizes e apontar para itens existentes. As categorias do footprint são `file`, `abstraction` e `composition`; as ações são `create`, `modify` e `remove`. A chave nominal é a tupla das quatro colunas, sem um ID de footprint adicional.
+
+Para categoria `file`, o identificador deve ser um path relativo seguro: sem URL, path absoluto, `..`, glob ou metacaractere de expansão.
+
+### Justificativa de item compartilhado
+
+Um item nominal deve pertencer a uma única task. Quando o compartilhamento for inevitável, todas as tasks que repetem o item devem declarar no frontmatter um motivo não vazio usando a chave nominal exata:
+
+```yaml
+footprint_justifications:
+  "CMP-001|file|modify|src/shared.ext": "Motivo concreto para ambas as tasks coordenarem este item."
+```
+
+Remova `footprint_justifications` quando não houver item compartilhado. Uma justificativa sem a atribuição exata correspondente também é inválida.
+
 ## Campos Condicionais
 
 - `project`: opcional em single-project; obrigatório para tarefas executáveis em multi-project.
@@ -51,6 +72,7 @@ Arquivos de tarefa devem seguir `task_\d+\.md` com zero à esquerda:
 O prefixo `_` é reservado para metadocumentos:
 
 - `_prd.md`: Documento de Requisitos de Produto
+- `_baseline.md`: baseline técnico reproduzível
 - `_techspec.md`: Especificação Técnica
 - `_tasks.md`: lista mestre
 - `_impact-map.md`: mapa de projetos impactados

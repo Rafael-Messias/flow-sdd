@@ -26,6 +26,28 @@ Componentes, responsabilidades e relações:
 - Fluxo de dados
 - Interações com sistemas externos
 
+### Matriz de Componentes e Deltas Técnicos
+
+Quando o planejamento adotar rastreabilidade semântica ou o gate `planning-ready`, use IDs `CMP-###` únicos e ligue cada componente a pelo menos uma capacidade `CAP-###` do PRD.
+
+| ID | Capacidades | Componente | Projeto ou repositório | Delta técnico | Evidências |
+|---|---|---|---|---|---|
+| CMP-001 | CAP-001 | [nome e responsabilidade] | [projeto] | [criar, modificar ou remover] | EVD-001, ABS-001 |
+
+### Footprint Arquitetural Nominal
+
+Declare o conjunto exato planejado por componente. Use somente `file`, `abstraction` e `composition` como tipos nominais. Caminhos são relativos ao repositório; abstrações e pontos de composição devem ter nomes estáveis e sem ambiguidade.
+
+| Componente | Categoria | Ação | Identificador nominal |
+|---|---|---|---|
+| CMP-001 | file | modify | src/caminho.ext |
+| CMP-001 | abstraction | create | src/caminho.ext#NomeDaAbstracao |
+| CMP-001 | composition | modify | src/composicao.ext#registro |
+
+A união do footprint autorizado nas tasks deve ser exatamente igual a esta tabela. Justifique qualquer compartilhamento intencional de um mesmo item entre tasks; itens novos ou incertos exigem revisão da TechSpec e da decomposição antes da implementação.
+
+Quando uma linha precisar pertencer a mais de uma task, cada task envolvida deve registrar `footprint_justifications` no frontmatter, mapeando a tupla exata `CMP|categoria|ação|item` para um motivo concreto e não vazio.
+
 ## Desenho de Implementação
 
 ### Interfaces Centrais

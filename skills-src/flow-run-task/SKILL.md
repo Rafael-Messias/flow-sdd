@@ -35,6 +35,8 @@ As alterações de código continuam seguindo o escopo da tarefa no repositório
    - Leia a especificação da tarefa.
    - Leia orientações do repositório indicadas pelo chamador.
    - Leia documentos do PRD, especialmente `_techspec.md` e `_tasks.md`.
+   - Leia `_baseline.md` quando existir e extraia da task as referências `CAP-###`, `CMP-###` e a tabela `Footprint Autorizado` quando presentes.
+   - Se houver qualquer draft de planejamento pendente, não use o canônico anterior para iniciar trabalho novo; reporte a fase incompleta.
    - Leia ADRs em `adrs/`.
    - Em nested, trate os Markdown do pai como contexto e restrições adicionais, sem substituir a tarefa ou a TechSpec local.
    - Se houver conflito entre tarefa, TechSpec e ADRs, pare e reporte.
@@ -46,16 +48,20 @@ As alterações de código continuam seguindo o escopo da tarefa no repositório
    - Mostre o checklist antes da implementação.
    - Capture o sinal pré-mudança que prova que a tarefa ainda não está concluída.
    - Use o checklist como gate.
+   - Quando houver footprint nominal, liste separadamente arquivos, abstrações e pontos de composição autorizados e confirme que cada linha existe na TechSpec.
 
 3. Implemente.
    - Mantenha escopo estrito.
    - Siga padrões do repositório e APIs reais.
    - Registre trabalho fora de escopo como follow-up.
+   - Não crie, altere ou remova item nominal fora do `Footprint Autorizado`, incluindo arquivos de teste e registros de composição.
+   - Se um item novo for legitimamente necessário, pare antes de expandir a arquitetura e encaminhe a revisão para `flow-techspec` e `flow-tasks`.
 
 4. Valide e faça auto-revisão.
    - Rode todos os comandos de teste/validação da tarefa.
    - Use `flow-verify` antes de qualquer afirmação de conclusão.
    - Faça auto-revisão e corrija bloqueios.
+   - Compare o diff e as mudanças de símbolos/composição com as tuplas autorizadas. Ausência planejada, item extra ou ação divergente bloqueia a conclusão.
 
 5. Atualize tracking.
    - Se houver memória, atualize-a primeiro.
@@ -75,3 +81,4 @@ As alterações de código continuam seguindo o escopo da tarefa no repositório
 - Se o sinal pré-mudança não puder ser reproduzido, registre o melhor baseline disponível.
 - Se validação falhar, não altere status até resolver.
 - Se tracking faltar, pare e reporte o caminho ausente.
+- Se a task não tiver footprint, preserve o comportamento legado. Se a feature declarar footprint na TechSpec, a ausência na task é conflito de planejamento.

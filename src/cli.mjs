@@ -21,7 +21,7 @@ Usage:
   flow-sdd doctor [--project <path>] [--strict]
   flow-sdd status [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
   flow-sdd next [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
-  flow-sdd verify [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
+  flow-sdd verify [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--gate planning-ready] [--json]
   flow-sdd impact [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
   flow-sdd projects [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
   flow-sdd contracts [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]

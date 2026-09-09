@@ -23,6 +23,11 @@ area: [frontend, backend, worker, database, api, infra ou equivalente]
 dependencies:
   - task_01
   - task_02
+capabilities: [CAP-001]
+components: [CMP-001]
+# Somente para item repetido em mais de uma task; remova quando não se aplicar.
+footprint_justifications:
+  "CMP-001|file|modify|src/shared.ext": "[motivo concreto do compartilhamento]"
 ---
 
 # Tarefa N: [Título]
@@ -67,6 +72,18 @@ Referencie a seção de implementação da TechSpec para padrões e interfaces.]
 ### ADRs Relacionados
 - [ADR-NNN: Título](../adrs/adr-NNN.md): relevância para esta tarefa
 
+### Rastreabilidade de Planejamento
+- Capacidades: `CAP-001`
+- Componentes: `CMP-001`
+
+### Footprint Autorizado
+
+| Componente | Categoria | Ação | Identificador nominal |
+|---|---|---|---|
+| CMP-001 | file | modify | src/caminho.ext |
+| CMP-001 | abstraction | create | src/caminho.ext#NomeDaAbstracao |
+| CMP-001 | composition | modify | src/composicao.ext#registro |
+
 ## Entregáveis
 - [Saída concreta 1]
 - [Saída concreta 2]
@@ -97,6 +114,9 @@ Referencie a seção de implementação da TechSpec para padrões e interfaces.]
 - Quando presentes, `initiative` e `feature` devem corresponder ao diretório resolvido. `external_issue` não exige fornecedor e `design_refs` aceita apenas URLs HTTP(S) ou paths relativos seguros dentro do workspace.
 - Em `workspace.mode: single`, `project`, `repository` e `area` são opcionais.
 - Em `workspace.mode: multi-project`, tarefas executáveis devem informar `project`; `repository` e `area` são fortemente recomendados.
+- `capabilities`, `components` e a seção `Footprint Autorizado` são opcionais no fluxo básico. Quando a TechSpec declarar `CAP-###`, `CMP-###` e footprint nominal ou quando o gate `planning-ready` for usado, eles passam a ser obrigatórios e devem conter somente referências conhecidas.
+- A task recebe apenas seu subconjunto autorizado. A união das tuplas `Componente, Categoria, Ação, Identificador nominal` de todas as tasks deve ser exatamente igual ao footprint da TechSpec.
+- Arquivos de teste também são itens `file` e devem aparecer no footprint quando forem criados, alterados ou removidos.
 - Cada tarefa deve ser implementável de forma independente quando dependências estiverem concluídas.
 - Toda tarefa deve incluir seção de Testes e itens de teste em Entregáveis.
 - Nunca crie tarefas separadas apenas para teste.

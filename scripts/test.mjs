@@ -6,6 +6,7 @@ import path from "node:path";
 import YAML from "yaml";
 
 import { runCli } from "../src/cli.mjs";
+import { compareSkillDirectory } from "../src/lib/sync.mjs";
 
 const packageRoot = path.resolve(import.meta.dirname, "..");
 
@@ -18,6 +19,9 @@ await testWorkflowIntrospectionAndVerification();
 await testMultiProjectWorkflow();
 await testInitiativeHierarchyAndFilters();
 await testInitiativeMetadataAndPathSafety();
+await testPlanningReadyGateAndDrafts();
+await testPlanningReadyStrictRegressions();
+await testSkillDriftAndConfiguredContext();
 await testInvalidToolSelection();
 
 console.log("smoke tests passed");
@@ -33,6 +37,10 @@ async function testListCommand() {
   assert.ok(payload.skills.some((skill) => skill.canonical === "flow-explore"));
   assert.ok(payload.skills.some((skill) => skill.canonical === "flow-doc-workshop"));
   assert.ok(payload.skills.some((skill) => skill.canonical === "flow-initiative"));
+  assert.deepEqual(payload.skills.find((skill) => skill.canonical === "flow-micro-task").aliases, ["micro-task"]);
+  assert.ok(payload.profiles.strict.skills.includes("flow-micro-task"));
+  assert.ok(payload.profiles.workspace.skills.includes("flow-micro-task"));
+  assert.ok(!payload.profiles.quick.skills.includes("flow-micro-task"));
   assert.ok(payload.profiles.quick);
   assert.ok(payload.profiles.workspace);
 }
@@ -49,6 +57,7 @@ async function testStrictProfileLifecycle() {
   assert.ok(config.skills.includes("flow-explore"));
   assert.ok(config.skills.includes("flow-doc-workshop"));
   assert.ok(config.skills.includes("flow-initiative"));
+  assert.ok(config.skills.includes("flow-micro-task"));
   assert.equal(config.defaultLanguage, "pt-BR");
   assert.equal(config.compat, undefined);
 
@@ -56,6 +65,8 @@ async function testStrictProfileLifecycle() {
   await fs.access(path.join(root, ".agents", "skills", "docs"));
   await fs.access(path.join(root, ".agents", "skills", "flow-plan"));
   await fs.access(path.join(root, ".agents", "skills", "plan"));
+  await fs.access(path.join(root, ".agents", "skills", "flow-micro-task"));
+  await fs.access(path.join(root, ".agents", "skills", "micro-task"));
   await fs.access(path.join(root, ".agents", "skills", "flow-initiative", "references", "initiative-prd-template.md"));
   await fs.access(path.join(root, ".agents", "skills", "flow-initiative", "references", "roadmap-template.md"));
   await fs.access(path.join(root, ".agents", "skills", "flow-initiative", "references", "design-template.md"));
@@ -121,6 +132,7 @@ async function testQuickProfileOverlay() {
   assert.ok(!config.skills.includes("flow-doc-workshop"));
   assert.ok(!config.skills.includes("flow-validation-plan"));
   assert.ok(!config.skills.includes("flow-initiative"));
+  assert.ok(!config.skills.includes("flow-micro-task"));
 
   await fs.access(path.join(root, ".agents", "skills", "flow-explore"));
   await fs.access(path.join(root, ".agents", "skills", "explore"));
@@ -129,6 +141,7 @@ async function testQuickProfileOverlay() {
   await assert.rejects(fs.access(path.join(root, ".agents", "skills", "flow-doc-workshop")));
   await assert.rejects(fs.access(path.join(root, ".agents", "skills", "flow-validation-plan")));
   await assert.rejects(fs.access(path.join(root, ".agents", "skills", "flow-initiative")));
+  await assert.rejects(fs.access(path.join(root, ".agents", "skills", "flow-micro-task")));
   await assert.rejects(fs.access(path.join(root, ".claude")));
 
   const installedSkill = await fs.readFile(path.join(root, ".agents", "skills", "flow-plan", "SKILL.md"), "utf8");
@@ -159,6 +172,7 @@ async function testWorkspaceProfile() {
   assert.ok(config.skills.includes("flow-plan"));
   assert.ok(config.skills.includes("flow-verify"));
   assert.ok(config.skills.includes("flow-initiative"));
+  assert.ok(config.skills.includes("flow-micro-task"));
   assert.ok(!config.skills.includes("flow-run"));
 
   await fs.access(path.join(root, ".agents", "skills", "flow-doc-workshop"));
@@ -166,6 +180,8 @@ async function testWorkspaceProfile() {
   await fs.access(path.join(root, ".agents", "skills", "flow-plan"));
   await fs.access(path.join(root, ".agents", "skills", "flow-verify"));
   await fs.access(path.join(root, ".agents", "skills", "flow-initiative"));
+  await fs.access(path.join(root, ".agents", "skills", "flow-micro-task"));
+  await fs.access(path.join(root, ".agents", "skills", "micro-task"));
   await assert.rejects(fs.access(path.join(root, ".agents", "skills", "flow-run")));
   await assert.rejects(fs.access(path.join(root, ".claude")));
 }
@@ -930,6 +946,355 @@ async function testInitiativeMetadataAndPathSafety() {
   );
 }
 
+async function testPlanningReadyGateAndDrafts() {
+  const root = await makeTempProjectRoot();
+  const flatDirectory = await writePlanningReadyFeature(root, ["planning-ready"]);
+  await writePlanningReadyFeature(root, ["commerce", "features", "checkout"], {
+    initiative: "commerce",
+    feature: "checkout"
+  });
+
+  let result = await runJsonCommand(["verify", "--project", root, "--feature", "planning-ready", "--gate", "planning-ready"], root);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.payload.gate, "planning-ready");
+  assert.equal(result.payload.feature.planningReadiness.verdict, "PASS");
+  assert.deepEqual(result.payload.feature.planningReadiness.traceability.capabilities, ["CAP-001"]);
+  assert.deepEqual(result.payload.feature.planningReadiness.traceability.evidence, ["EVD-001"]);
+  assert.deepEqual(result.payload.feature.planningReadiness.traceability.absenceSearches, ["ABS-001"]);
+  assert.deepEqual(result.payload.feature.planningReadiness.traceability.components, ["CMP-001"]);
+  assert.deepEqual(result.payload.feature.planningReadiness.footprint.techspec.items, [
+    "CMP-001|abstraction|create|CartService",
+    "CMP-001|composition|modify|registerCart",
+    "CMP-001|file|modify|src/cart.mjs"
+  ]);
+
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "commerce/checkout", "--gate", "planning-ready"], root);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.payload.feature.planningReadiness.verdict, "PASS");
+
+  const taskPath = path.join(flatDirectory, "task_01.md");
+  const taskContents = await fs.readFile(taskPath, "utf8");
+  await fs.writeFile(taskPath, taskContents.replace("src/cart.mjs", "src/unplanned.mjs"), "utf8");
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "planning-ready", "--gate", "planning-ready"], root);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.payload.feature.planningReadiness.verdict, "FAIL");
+  assert.match(result.payload.feature.findings.coherence.join("\n"), /missing TechSpec item CMP-001\|file\|modify\|src\/cart\.mjs/i);
+  assert.match(result.payload.feature.findings.coherence.join("\n"), /unplanned item CMP-001\|file\|modify\|src\/unplanned\.mjs/i);
+  await fs.writeFile(taskPath, taskContents, "utf8");
+
+  const prdPath = path.join(flatDirectory, "_prd.md");
+  const prdContents = await fs.readFile(prdPath, "utf8");
+  await fs.writeFile(prdPath, `${prdContents}| CAP-001 | Duplicate definition | Must fail |\n`, "utf8");
+  await fs.writeFile(taskPath, taskContents.replaceAll("CAP-001", "CAP-999"), "utf8");
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "planning-ready", "--gate", "planning-ready"], root);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.planningReadiness.findings.correctness.join("\n"), /defines CAP-001 more than once/i);
+  assert.match(result.payload.feature.planningReadiness.findings.correctness.join("\n"), /unknown CAP identifier CAP-999/i);
+  await fs.writeFile(prdPath, prdContents, "utf8");
+  await fs.writeFile(taskPath, taskContents, "utf8");
+
+  await fs.writeFile(path.join(flatDirectory, "_techspec.draft.md"), "# Pending revision\n", "utf8");
+  result = await runJsonCommand(["status", "--project", root, "--feature", "planning-ready"], root);
+  assert.equal(result.payload.feature.phase, "needs-techspec");
+  assert.deepEqual(result.payload.feature.drafts.pending, ["_techspec.draft.md"]);
+  assert.equal(result.payload.feature.artifacts.techspecPresent, true);
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "planning-ready"], root);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.findings.completeness.join("\n"), /Pending planning draft _techspec\.draft\.md/);
+
+  await fs.rm(path.join(flatDirectory, "_techspec.draft.md"));
+  await fs.writeFile(path.join(flatDirectory, "_baseline.draft.md"), "# Pending baseline revision\n", "utf8");
+  result = await runJsonCommand(["status", "--project", root, "--feature", "planning-ready"], root);
+  assert.equal(result.payload.feature.phase, "needs-techspec");
+  assert.equal(result.payload.feature.drafts.baselinePresent, true);
+}
+
+async function testPlanningReadyStrictRegressions() {
+  const emptyRoot = await makeTempProjectRoot();
+  let result = await runJsonCommand(["verify", "--project", emptyRoot, "--gate", "planning-ready"], emptyRoot);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.payload.verdict, "FAIL");
+  assert.equal(result.payload.counts.completeness, 1);
+  assert.match(result.payload.findings.completeness.join("\n"), /at least one workflow feature/i);
+
+  const root = await makeTempProjectRoot();
+  const featureDirectory = await writePlanningReadyFeature(root, ["strict-regressions"]);
+  const baselinePath = path.join(featureDirectory, "_baseline.md");
+  const baselineContents = await fs.readFile(baselinePath, "utf8");
+  await fs.writeFile(baselinePath, `${baselineContents}
+## Padroes Aplicaveis
+
+| Padrao | Evidencia |
+|---|---|
+| Existing extension | EVD-001 |
+`, "utf8");
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "strict-regressions", "--gate", "planning-ready"], root);
+  assert.equal(result.exitCode, 0);
+  assert.doesNotMatch(result.payload.feature.findings.correctness.join("\n"), /defines EVD-001 more than once/i);
+
+  const taskPath = path.join(featureDirectory, "task_01.md");
+  const originalTask = await fs.readFile(taskPath, "utf8");
+  await updateTaskFrontmatter(taskPath, (metadata) => ({
+    ...metadata,
+    footprint: { files: ["src/cart.mjs"] }
+  }));
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "strict-regressions", "--gate", "planning-ready"], root);
+  assert.equal(result.exitCode, 0);
+  assert.doesNotMatch(result.payload.feature.findings.coherence.join("\n"), /unspecified/i);
+
+  await updateTaskFrontmatter(taskPath, (metadata) => {
+    const { capabilities, components, ...withoutTraceability } = metadata;
+    return withoutTraceability;
+  });
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "strict-regressions", "--gate", "planning-ready"], root);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.planningReadiness.findings.completeness.join("\n"), /missing YAML capabilities/i);
+  assert.match(result.payload.feature.planningReadiness.findings.completeness.join("\n"), /missing YAML components/i);
+  await fs.writeFile(taskPath, originalTask, "utf8");
+
+  await updateTaskFrontmatter(taskPath, (metadata) => ({
+    ...metadata,
+    capabilities: "CAP-001",
+    components: ["CMP-001", "CMP-001", "CMP-999"]
+  }));
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "strict-regressions", "--gate", "planning-ready"], root);
+  assert.equal(result.exitCode, 1);
+  const arrayFindings = result.payload.feature.planningReadiness.findings.correctness.join("\n");
+  assert.match(arrayFindings, /capabilities must be an array/i);
+  assert.match(arrayFindings, /duplicate identifier CMP-001/i);
+  assert.match(arrayFindings, /unknown CMP identifier CMP-999/i);
+  await fs.writeFile(taskPath, originalTask, "utf8");
+
+  await fs.writeFile(taskPath, originalTask.replace("Verify CAP-001 behavior", "Verify CAP-999 behavior"), "utf8");
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "strict-regressions", "--gate", "planning-ready"], root);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.planningReadiness.findings.correctness.join("\n"), /unknown CAP identifier CAP-999/i);
+  await fs.writeFile(taskPath, originalTask, "utf8");
+
+  const unsafeFootprint = originalTask
+    .replace("| CMP-001 | file | modify | src/cart.mjs |", "| CMP-001 | file | update | src/cart.mjs |")
+    .replace("| CMP-001 | abstraction | create | CartService |", `| CMP-001 | abstraction | create | CartService |
+| CMP-001 | file | create | ../outside.js |
+| CMP-001 | file | create | src/**/*.js |
+| CMP-001 | file | create | https://example.com/file.js |`);
+  await fs.writeFile(taskPath, unsafeFootprint, "utf8");
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "strict-regressions", "--gate", "planning-ready"], root);
+  assert.equal(result.exitCode, 1);
+  const footprintCorrectness = result.payload.feature.planningReadiness.findings.correctness.join("\n");
+  assert.match(footprintCorrectness, /unsupported action 'update'/i);
+  assert.match(footprintCorrectness, /\.\.\/outside\.js.*safe relative path/i);
+  assert.match(footprintCorrectness, /src\/\*\*\/\*\.js.*safe relative path/i);
+  assert.match(footprintCorrectness, /https:\/\/example\.com\/file\.js.*safe relative path/i);
+  await fs.writeFile(taskPath, originalTask, "utf8");
+
+  const techspecPath = path.join(featureDirectory, "_techspec.md");
+  const originalTechspec = await fs.readFile(techspecPath, "utf8");
+  await fs.writeFile(
+    techspecPath,
+    originalTechspec.replace(
+      "| CMP-001 | CAP-001 | Cart component | default | Extend behavior using EVD-001 and ABS-001 |",
+      "| CMP-001 | CAP-999 | Cart component | default | Extend behavior using EVD-999 |"
+    ),
+    "utf8"
+  );
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "strict-regressions", "--gate", "planning-ready"], root);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.planningReadiness.findings.coherence.join("\n"), /CMP-001 does not trace a known CAP-###/i);
+  const componentCoherence = result.payload.feature.planningReadiness.findings.coherence.join("\n");
+  assert.match(componentCoherence, /CMP-001 does not trace a known EVD-### or ABS-###/i);
+  await fs.writeFile(techspecPath, originalTechspec, "utf8");
+
+  const proseDirectory = await writePlanningReadyFeature(root, ["prose-only"]);
+  await fs.writeFile(path.join(proseDirectory, "_prd.md"), "# PRD\n\nCAP-001 appears only in prose.\n", "utf8");
+  await fs.writeFile(path.join(proseDirectory, "_baseline.md"), "# Baseline\n\nEVD-001, ABS-001 and CAP-001 appear only in prose.\n", "utf8");
+  await fs.writeFile(path.join(proseDirectory, "_techspec.md"), `# TechSpec
+
+CMP-001, CAP-001, EVD-001 and ABS-001 appear only in prose.
+
+## Deltas Tecnicos
+
+No structured component definition exists.
+
+## Footprint Arquitetural Nominal
+
+| Componente | Categoria | Acao | Identificador nominal |
+|---|---|---|---|
+| CMP-001 | file | modify | src/cart.mjs |
+`, "utf8");
+  result = await runJsonCommand(["verify", "--project", root, "--feature", "prose-only", "--gate", "planning-ready"], root);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.planningReadiness.findings.completeness.join("\n"), /no CAP-### identifiers/i);
+  assert.match(result.payload.feature.planningReadiness.findings.completeness.join("\n"), /no EVD-### identifiers/i);
+  assert.match(result.payload.feature.planningReadiness.findings.completeness.join("\n"), /no CMP-### identifiers/i);
+
+  const sharedRoot = await makeTempProjectRoot();
+  const sharedDirectory = await writePlanningReadyFeature(sharedRoot, ["shared-footprint"]);
+  const sharedItem = "CMP-001|file|modify|src/cart.mjs";
+  const secondTaskPath = path.join(sharedDirectory, "task_02.md");
+  await fs.writeFile(path.join(sharedDirectory, "_tasks.md"), `# Tasks
+
+| ID | Title | Status | Complexity | Dependencies |
+|---|---|---|---|---|
+| task_01 | Implement planned change | pending | medium | - |
+| task_02 | Implement shared registration | pending | medium | - |
+`, "utf8");
+  await fs.writeFile(secondTaskPath, `---
+${YAML.stringify({
+  id: "task_02",
+  status: "pending",
+  title: "Implement shared registration",
+  type: "backend",
+  complexity: "medium",
+  dependencies: [],
+  capabilities: ["CAP-001"],
+  components: ["CMP-001"]
+})}---
+
+# Implement shared registration
+
+## Footprint Autorizado
+
+| Componente | Categoria | Acao | Identificador nominal |
+|---|---|---|---|
+| CMP-001 | file | modify | src/cart.mjs |
+`, "utf8");
+  result = await runJsonCommand(["verify", "--project", sharedRoot, "--feature", "shared-footprint", "--gate", "planning-ready"], sharedRoot);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.planningReadiness.findings.correctness.join("\n"), /without explicit footprint_justifications/i);
+
+  await updateTaskFrontmatter(path.join(sharedDirectory, "task_01.md"), (metadata) => ({
+    ...metadata,
+    footprint_justifications: { [sharedItem]: "Both tasks coordinate changes to the shared entry point." }
+  }));
+  await updateTaskFrontmatter(secondTaskPath, (metadata) => ({
+    ...metadata,
+    footprint_justifications: { [sharedItem]: "Both tasks coordinate changes to the shared entry point." }
+  }));
+  result = await runJsonCommand(["verify", "--project", sharedRoot, "--feature", "shared-footprint", "--gate", "planning-ready"], sharedRoot);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.payload.feature.planningReadiness.verdict, "PASS");
+}
+
+async function testSkillDriftAndConfiguredContext() {
+  const root = await makeTempProjectRoot();
+  const { stdout, stderr } = createIo();
+  let exitCode = await runCli(["init", "--project", root, "--tools", "codex", "--profile", "strict"], root, io(stdout, stderr));
+  assert.equal(exitCode, 0);
+
+  const canonicalSkill = path.join(root, ".agents", "skills", "flow-plan", "SKILL.md");
+  await fs.appendFile(canonicalSkill, "\nlocal drift\n", "utf8");
+  stdout.reset();
+  stderr.reset();
+  exitCode = await runCli(["doctor", "--project", root, "--strict"], root, io(stdout, stderr));
+  assert.equal(exitCode, 1);
+  assert.match(stdout.value(), /flow-plan: DRIFTED/);
+  assert.match(stdout.value(), /changed: SKILL\.md/);
+
+  stdout.reset();
+  stderr.reset();
+  exitCode = await runCli(["update", "--project", root], root, io(stdout, stderr));
+  assert.equal(exitCode, 0);
+  const aliasExtra = path.join(root, ".agents", "skills", "plan", "unexpected.bin");
+  await fs.writeFile(aliasExtra, Buffer.from([0, 1, 2, 255]));
+  stdout.reset();
+  stderr.reset();
+  exitCode = await runCli(["doctor", "--project", root, "--strict"], root, io(stdout, stderr));
+  assert.equal(exitCode, 1);
+  assert.match(stdout.value(), /plan: DRIFTED/);
+  assert.match(stdout.value(), /unexpected: unexpected\.bin/);
+
+  stdout.reset();
+  stderr.reset();
+  await runCli(["update", "--project", root], root, io(stdout, stderr));
+  const canonicalSkillDirectory = path.dirname(canonicalSkill);
+  await fs.rm(canonicalSkillDirectory, { recursive: true, force: true });
+  await fs.writeFile(canonicalSkillDirectory, "not a directory\n", "utf8");
+  stdout.reset();
+  stderr.reset();
+  exitCode = await runCli(["doctor", "--project", root, "--strict"], root, io(stdout, stderr));
+  assert.equal(exitCode, 1);
+  assert.match(stdout.value(), /flow-plan: DRIFTED/);
+  assert.match(stdout.value(), /changed: <skill-directory>/);
+
+  stdout.reset();
+  stderr.reset();
+  exitCode = await runCli(["update", "--project", root], root, io(stdout, stderr));
+  assert.equal(exitCode, 0);
+  await fs.mkdir(path.join(root, "rules", "core"), { recursive: true });
+  await fs.mkdir(path.join(root, "docs"), { recursive: true });
+  await fs.mkdir(path.join(root, "examples"), { recursive: true });
+  await fs.writeFile(path.join(root, "rules", "base.md"), "# Base rule\n", "utf8");
+  await fs.writeFile(path.join(root, "docs", "context.md"), "REQUIRED_CONTEXT_MARKER\n", "utf8");
+  await fs.writeFile(path.join(root, "docs", "project.md"), "Project context\n", "utf8");
+  await fs.writeFile(path.join(root, "examples", "canonical.md"), "# Canonical example\n", "utf8");
+  const configPath = path.join(root, "flow.config.yaml");
+  const config = await readYaml(configPath);
+  config.workspace = { ...config.workspace, rulesRoot: "rules" };
+  config.ruleSet = ["core"];
+  config.ruleFiles = ["base.md"];
+  config.contextFiles = ["docs/context.md"];
+  config.contextChecks = [{ path: "docs/context.md", markers: ["REQUIRED_CONTEXT_MARKER"] }];
+  config.canonicalExamples = ["examples/canonical.md"];
+  config.projects = {
+    app: {
+      path: ".",
+      contextFiles: ["docs/project.md"]
+    }
+  };
+  await fs.writeFile(configPath, YAML.stringify(config), "utf8");
+  stdout.reset();
+  stderr.reset();
+  exitCode = await runCli(["update", "--project", root], root, io(stdout, stderr));
+  assert.equal(exitCode, 0);
+  const overlay = await fs.readFile(canonicalSkill, "utf8");
+  assert.match(overlay, /Configured Rules Root/);
+  assert.match(overlay, /Rule set: core/);
+  assert.match(overlay, /Project app/);
+  stdout.reset();
+  stderr.reset();
+  exitCode = await runCli(["doctor", "--project", root, "--strict"], root, io(stdout, stderr));
+  assert.equal(exitCode, 0);
+  assert.match(stdout.value(), /workspace\.contextChecks: OK/);
+
+  await fs.writeFile(path.join(root, "docs", "context.md"), "changed\n", "utf8");
+  stdout.reset();
+  stderr.reset();
+  exitCode = await runCli(["doctor", "--project", root, "--strict"], root, io(stdout, stderr));
+  assert.equal(exitCode, 1);
+  assert.match(stdout.value(), /MISSING_MARKER/);
+
+  const outsideRoot = await makeTempProjectRoot();
+  await fs.writeFile(path.join(outsideRoot, "context.md"), "OUTSIDE_MARKER\n", "utf8");
+  const linkedContext = path.join(root, "docs", "external-link");
+  try {
+    await fs.symlink(outsideRoot, linkedContext, process.platform === "win32" ? "junction" : "dir");
+    const linkedConfig = await readYaml(configPath);
+    linkedConfig.contextChecks = [{ path: "docs/external-link/context.md", markers: ["OUTSIDE_MARKER"] }];
+    await fs.writeFile(configPath, YAML.stringify(linkedConfig), "utf8");
+    stdout.reset();
+    stderr.reset();
+    await runCli(["update", "--project", root], root, io(stdout, stderr));
+    stdout.reset();
+    stderr.reset();
+    exitCode = await runCli(["doctor", "--project", root, "--strict"], root, io(stdout, stderr));
+    assert.equal(exitCode, 1);
+    assert.match(stdout.value(), /workspace\.contextChecks: UNSAFE/);
+  } catch (error) {
+    if (!error || !["EPERM", "EACCES", "ENOSYS"].includes(error.code)) {
+      throw error;
+    }
+  }
+
+  const source = path.join(root, "binary-source");
+  const target = path.join(root, "binary-target");
+  await fs.mkdir(source);
+  await fs.mkdir(target);
+  await fs.writeFile(path.join(source, "asset.bin"), Buffer.from([0, 10, 20, 30]));
+  await fs.writeFile(path.join(target, "asset.bin"), Buffer.from([0, 10, 20, 31]));
+  const differences = await compareSkillDirectory({ sourceDir: source, targetDir: target });
+  assert.deepEqual(differences.changed, ["asset.bin"]);
+}
+
 async function testInvalidToolSelection() {
   const root = await makeTempProjectRoot();
   const { stdout, stderr } = createIo();
@@ -938,6 +1303,100 @@ async function testInvalidToolSelection() {
     runCli(["init", "--project", root, "--tools", "unknown-tool", "--profile", "strict"], root, io(stdout, stderr)),
     /No valid tools were selected/
   );
+}
+
+async function writePlanningReadyFeature(root, relativeParts, metadata = {}) {
+  const featureDirectory = path.join(root, "tasks", ...relativeParts);
+  await fs.mkdir(featureDirectory, { recursive: true });
+  await fs.writeFile(path.join(featureDirectory, "_prd.md"), `# PRD
+
+## Matriz de Capacidades
+
+| ID | Capacidade | Criterio verificavel |
+|---|---|---|
+| CAP-001 | Planned change | Behavior is observable |
+`, "utf8");
+  await fs.writeFile(path.join(featureDirectory, "_baseline.md"), `# Baseline
+
+CAP-001 is grounded by the evidence and absence search below.
+
+## Evidencias
+
+| ID | Projeto | Local | Constatacao |
+|---|---|---|---|
+| EVD-001 | default | src/cart.mjs | Existing extension point for CAP-001 |
+
+## Buscas de Ausencia
+
+| ID | Projeto | Busca | Escopo | Resultado |
+|---|---|---|---|---|
+| ABS-001 | default | legacy cart | src | No legacy implementation for CAP-001 |
+`, "utf8");
+  await fs.writeFile(path.join(featureDirectory, "_techspec.md"), `# TechSpec
+
+## Matriz de Componentes
+
+| ID | CAPs | Componente | Projeto | Delta |
+|---|---|---|---|---|
+| CMP-001 | CAP-001 | Cart component | default | Extend behavior using EVD-001 and ABS-001 |
+
+## Deltas Tecnicos
+
+The design follows EVD-001 and preserves the boundary confirmed by ABS-001.
+
+## Footprint Arquitetural Nominal
+
+| Componente | Categoria | Acao | Identificador nominal |
+|---|---|---|---|
+| CMP-001 | file | modify | src/cart.mjs |
+| CMP-001 | abstraction | create | CartService |
+| CMP-001 | composition | modify | registerCart |
+`, "utf8");
+  await fs.writeFile(path.join(featureDirectory, "_tasks.md"), `# Tasks
+
+| ID | Title | Status | Complexity | Dependencies |
+|---|---|---|---|---|
+| task_01 | Implement planned change | pending | medium | - |
+`, "utf8");
+  const taskMetadata = {
+    id: "task_01",
+    status: "pending",
+    title: "Implement planned change",
+    type: "backend",
+    complexity: "medium",
+    dependencies: [],
+    capabilities: ["CAP-001"],
+    components: ["CMP-001"],
+    ...metadata
+  };
+  await fs.writeFile(path.join(featureDirectory, "task_01.md"), `---
+${YAML.stringify(taskMetadata)}---
+
+# Implement planned change
+
+## Testes
+
+- Verify CAP-001 behavior for CMP-001.
+
+## Footprint Autorizado
+
+| Componente | Categoria | Acao | Identificador nominal |
+|---|---|---|---|
+| CMP-001 | file | modify | src/cart.mjs |
+| CMP-001 | abstraction | create | CartService |
+| CMP-001 | composition | modify | registerCart |
+`, "utf8");
+  return featureDirectory;
+}
+
+async function updateTaskFrontmatter(taskPath, updateMetadata) {
+  const contents = await fs.readFile(taskPath, "utf8");
+  const match = contents.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  assert.ok(match, `Expected YAML frontmatter in ${taskPath}`);
+  const metadata = YAML.parse(match[1]);
+  const updated = updateMetadata(metadata);
+  const body = contents.slice(match[0].length);
+  await fs.writeFile(taskPath, `---\n${YAML.stringify(updated)}---\n${body}`, "utf8");
 }
 
 async function makeTempProjectRoot() {

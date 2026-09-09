@@ -40,6 +40,16 @@ Funcionalidades agrupadas por prioridade:
 - Requisitos funcionais
 - Interações entre funcionalidades
 
+## Matriz de Capacidades
+
+Associe um ID `CAP-###` único e estável a cada capacidade verificável desta entrega. Todo PRD novo deve trazer a matriz; artefatos legados sem ela continuam válidos enquanto o gate `planning-ready` não for usado.
+
+| ID | Capacidade | Resultado de usuário ou negócio | Critério observável | Origem |
+|---|---|---|---|---|
+| CAP-001 | [comportamento entregue] | [resultado esperado] | [sinal verificável] | [história ou objetivo] |
+
+Não reutilize um ID para outra capacidade nem renumere IDs existentes para fechar lacunas. Não crie `CAP-###` para itens declarados fora de escopo e remova todos os placeholders do documento final.
+
 ## Sistemas ou Projetos Impactados (Opcional)
 
 Use esta seção quando a entrega atravessar mais de um projeto, repositório ou serviço.

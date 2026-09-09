@@ -84,7 +84,9 @@ function renderHumanStatus(payload, stdout) {
 
   stdout.write("\nArtifacts\n");
   stdout.write(`- PRD: ${formatPresence(feature.artifacts.prdPresent)}\n`);
+  stdout.write(`- Baseline: ${formatPresence(feature.artifacts.baselinePresent)}\n`);
   stdout.write(`- TechSpec: ${formatPresence(feature.artifacts.techspecPresent)}\n`);
+  stdout.write(`- Pending planning drafts: ${feature.drafts.pending.length ? feature.drafts.pending.join(", ") : "none"}\n`);
   stdout.write(`- Task list: ${formatPresence(feature.artifacts.tasksMasterPresent)}\n`);
   stdout.write(`- Impact map: ${formatPresence(feature.artifacts.impactMapPresent)}\n`);
   stdout.write(`- Contracts: ${formatPresence(feature.artifacts.contractsPresent)}\n`);

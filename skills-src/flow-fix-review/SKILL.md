@@ -38,7 +38,7 @@ As correcoes de codigo seguem os arquivos indicados pelas issues; a restricao de
    - Aplique a precedencia de path explicito, ID qualificado e nome simples definida acima.
    - Se a entrada for `reviews-NNN/` ou issue, derive o diretorio da feature sem perder a qualificacao.
    - Verifique que o diretorio do PRD existe.
-   - Leia `_prd.md`, `_techspec.md`, `_tasks.md` e `adrs/` quando existirem.
+   - Leia `_prd.md`, `_baseline.md`, `_techspec.md`, `_tasks.md` e `adrs/` quando existirem.
    - Em nested, leia o contexto pai e trate-o como restricao adicional, nao como substituto dos artefatos locais.
    - Liste rodadas `reviews-NNN/` existentes.
    - Se a rodada foi informada, use-a.
@@ -72,6 +72,8 @@ As correcoes de codigo seguem os arquivos indicados pelas issues; a restricao de
    - Adicione ou atualize testes quando comportamento mudar ou regressao for possivel.
    - Nao refatore nem melhore codigo nao relacionado.
    - Nao reverta mudancas de usuario ou de outras tarefas.
+   - Quando houver footprint nominal, mantenha as correcoes dentro das tuplas autorizadas. E permitido remover ou reverter drift nao autorizado quando isso resolver a issue e for documentado.
+   - Se a correcao legitima exigir novo arquivo, abstracao, ponto de composicao ou acao, nao expanda silenciosamente: mantenha a issue aberta e retorne a `flow-techspec` e `flow-tasks`.
 
 6. Verifique antes de fechar issues.
    - Use `flow-verify`.
@@ -82,6 +84,7 @@ As correcoes de codigo seguem os arquivos indicados pelas issues; a restricao de
      - Para mudancas amplas ou shared code, use `go test -count=1 ./...` quando viavel.
      - Rode formatacao/lint apenas quando a ferramenta existir no ambiente.
    - Se falhar, corrija a causa nos arquivos alterados.
+   - Recompare a implementacao com o footprint nominal antes de marcar uma issue como resolvida.
    - Se for falha pre-existente nao relacionada, documente em `## Triage` e reporte claramente.
 
 7. Feche issues corretamente.
@@ -114,6 +117,7 @@ As correcoes de codigo seguem os arquivos indicados pelas issues; a restricao de
 - Nao marque `resolved` antes de triagem, correcao quando aplicavel e verificacao.
 - Nao dependa de `<batch_scope>` para funcionar.
 - Nao assuma auto-commit ligado; o padrao e `disabled`.
+- Nao feche issue que dependa de expansao arquitetural antes da aprovacao da TechSpec e das tasks atualizadas.
 - Todo texto escrito nas issues deve seguir a prioridade: idioma pedido pelo usuario, depois idioma padrao do projeto, depois `pt-BR`, exceto campos tecnicos parseaveis.
 
 ## Tratamento de Erros

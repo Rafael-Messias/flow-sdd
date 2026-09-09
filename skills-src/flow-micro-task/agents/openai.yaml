@@ -1,0 +1,5 @@
+interface:
+  display_name: "Planejar Micro Mudanca"
+  short_description: "Cria um plano SDD minimo para mudancas pequenas."
+  default_prompt: "Use $flow-micro-task para classificar esta mudanca pequena e gerar somente os artefatos SDD minimos necessarios."
+

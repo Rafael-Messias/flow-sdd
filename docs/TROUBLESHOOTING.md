@@ -23,6 +23,18 @@ Run:
 npx flow-sdd update --project .
 ```
 
+## `doctor` reports a managed skill as drifted
+
+The installed skill differs from the canonical package after aliases, configuration overlay, or package updates are applied. `doctor` only diagnoses this state; it does not rewrite files automatically.
+
+Review local edits that must be preserved, then run:
+
+```bash
+npx flow-sdd update --project .
+```
+
+Drift detection compares the complete managed skill tree, including text, binary files, aliases, and unexpected files.
+
 ## The team wants shorter names
 
 Enable aliases:
@@ -41,6 +53,7 @@ Then use directories such as:
 - `run`
 - `review`
 - `verify`
+- `micro-task`
 
 ## `verify` fails even though tests passed
 
@@ -53,6 +66,24 @@ It also checks:
 - unresolved review issues
 - missing file references inside workflow artifacts when `workspace.validateCodePaths: true`
 - invalid multi-project ownership or missing configured projects
+
+## `verify --gate planning-ready` fails while normal `verify` passes
+
+The default command keeps the compatibility-oriented workflow audit. The optional gate adds semantic checks:
+
+- unique, complete `CAP-###`, `EVD-###`, `ABS-###`, and `CMP-###` identifiers
+- no unknown references or unfinished placeholders
+- `CAP -> EVD/ABS -> CMP -> task` coverage
+- exact equality between the TechSpec footprint and the union of task footprints
+- no pending `_prd.draft.md`, `_baseline.draft.md`, or `_techspec.draft.md`
+
+Read the reported `completeness`, `correctness`, `coherence`, and `warnings` categories. Fix the source artifact instead of adding invented references solely to make the gate pass.
+
+## The implementation needs an item outside the planned footprint
+
+Do not silently add the file, abstraction, or composition point to a task. Return to `flow-techspec`, update the nominal footprint with evidence, redistribute the exact subsets with `flow-tasks`, and rerun `planning-ready` when that gate is in use.
+
+An item intentionally shared by multiple tasks needs `footprint_justifications` in every involved task. Map the exact key `CMP|category|action|item` to a non-empty reason; otherwise duplicate ownership is a planning error.
 
 ## `next` does not suggest the task I expected
 
@@ -103,7 +134,11 @@ Explicit feature paths must resolve to a recognized flat or nested feature insid
 
 ## Draft and canonical documents both exist
 
-`_prd.md` or `_techspec.md` is the last approved version. A matching `*.draft.md` is a pending update, not a stale file. Keep it while review is pending, paused, or rejected; promote it only after explicit approval and remove only that draft after rereading the canonical file successfully.
+`_prd.md`, `_baseline.md`, or `_techspec.md` is the last approved version. A matching `*.draft.md` is a pending update, not a stale file. Keep it while review is pending, paused, or rejected; promote it only after explicit approval and remove only that draft after rereading the canonical file successfully. A pending draft keeps the planning phase incomplete even if an older canonical file exists.
+
+## `flow-micro-task` escalated instead of creating files
+
+This is expected when classification finds an independent feature, a new UI flow, a changed cross-repository contract, migration/backfill, coordinated rollout, or an uncertain architectural boundary. Continue with `flow-plan`; do not split a larger feature into artificial micro changes.
 
 ## The parent initiative PRD is missing
 
@@ -126,6 +161,8 @@ Check `flow.config.yaml`:
 
 - `context`
 - `rules`
+- `workspace.rulesRoot`
+- `contextFiles`, `ruleSet`, `ruleFiles`, `contextChecks`, or `canonicalExamples`
 
 Then run:
 
@@ -134,6 +171,10 @@ npx flow-sdd update --project .
 ```
 
 The installed `SKILL.md` files should contain a `Flow Package Overlay` section afterward.
+
+## `doctor` reports a configured context problem
+
+Configured context is optional, but every configured path must be relative, stay inside its allowed project or rules root, and exist. `contextChecks` may also require markers inside a text file. Fix the path or marker in `flow.config.yaml`, or remove the optional entry if the project no longer uses it; then rerun `doctor`.
 
 ## The skill wrote the document in the wrong language
 
