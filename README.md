@@ -56,6 +56,7 @@ npx flow-sdd status --project . --feature shopping-cart
 npx flow-sdd next --project . --feature shopping-cart
 npx flow-sdd verify --project . --feature shopping-cart
 npx flow-sdd verify --project . --feature shopping-cart --gate planning-ready
+npx flow-sdd verify --project . --feature shopping-cart --stage prd --drafts
 npx flow-sdd impact --project . --feature shopping-cart
 npx flow-sdd projects --project . --feature shopping-cart
 npx flow-sdd contracts --project . --feature shopping-cart
@@ -328,6 +329,9 @@ npx flow-sdd verify --project . --feature shopping-cart
 - flags cross-project dependencies and recommended release artifacts
 - validates referenced code paths only when `workspace.validateCodePaths: true`
 - keeps the existing audit as the default; `--gate planning-ready` opts into semantic checks
+- accepts `--stage prd|baseline|techspec|tasks` for a cumulative planning preflight, from the PRD up to the selected stage
+- with `--drafts`, prefers each existing PRD, baseline or TechSpec draft and falls back to its canonical file. Tasks always use `_tasks.md` and `task_*.md`. Use this flag only with a stage. The final gate still checks canonical files and rejects pending drafts.
+- see the [implementation and reproduction guide (Português)](docs/PLANNING-PREFLIGHT.pt-BR.md) for stage criteria, exit codes and a worked example
 - under `planning-ready`, validates `CAP -> EVD/ABS -> CMP -> task` traceability and exact nominal footprint coverage
 - reports semantic findings as `completeness`, `correctness`, `coherence`, and `warnings`
 

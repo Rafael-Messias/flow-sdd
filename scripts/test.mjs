@@ -21,6 +21,7 @@ await testInitiativeHierarchyAndFilters();
 await testInitiativeMetadataAndPathSafety();
 await testPlanningReadyGateAndDrafts();
 await testPlanningReadyStrictRegressions();
+await testPlanningPreflight();
 await testSkillDriftAndConfiguredContext();
 await testInvalidToolSelection();
 
@@ -1007,6 +1008,84 @@ async function testPlanningReadyGateAndDrafts() {
   result = await runJsonCommand(["status", "--project", root, "--feature", "planning-ready"], root);
   assert.equal(result.payload.feature.phase, "needs-techspec");
   assert.equal(result.payload.feature.drafts.baselinePresent, true);
+}
+
+async function testPlanningPreflight() {
+  const root = await makeTempProjectRoot();
+  const verify = (...args) => runJsonCommand(["verify", "--project", root, ...args], root);
+  const stage = (name, ...args) => verify("--stage", name, ...args);
+  try {
+    assert.equal((await stage("prd")).exitCode, 1);
+    for (const args of [["--drafts"], ["--stage"], ["--stage", "release"],
+      ["--gate", "planning-ready", "--drafts"], ["--stage", "prd", "--gate", "planning-ready"],
+      ["--stage", "prd", "--drafts", "false"]]) {
+      await assert.rejects(verify(...args), /stage|drafts/);
+    }
+
+    const dir = await writePlanningReadyFeature(root, ["commerce", "features", "checkout"]);
+    const file = (name) => path.join(dir, name);
+    const originals = {};
+    for (const name of await fs.readdir(dir)) {
+      originals[name] = await fs.readFile(file(name), "utf8");
+      await fs.unlink(file(name));
+    }
+    await fs.writeFile(file("_prd.draft.md"), originals["_prd.md"]);
+    let result = await stage("prd", "--drafts", "--initiative", "commerce");
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.payload.feature.qualifiedId, "commerce/checkout");
+    assert.equal(result.payload.stage, "prd");
+    assert.equal(result.payload.drafts, true);
+    assert.deepEqual(result.payload.feature.planningPreflight.traceability.capabilities, ["CAP-001"]);
+    assert.equal(result.payload.gate, undefined);
+    assert.equal((await stage("prd")).exitCode, 1);
+    assert.equal((await stage("baseline", "--drafts")).exitCode, 1);
+
+    await fs.rename(file("_prd.draft.md"), file("_prd.md"));
+    await fs.writeFile(file("_baseline.draft.md"), originals["_baseline.md"]);
+    await fs.writeFile(file("_techspec.md"), "TODO\n");
+    assert.equal((await stage("baseline", "--drafts")).exitCode, 0);
+    assert.equal((await stage("techspec", "--drafts")).exitCode, 1);
+    await fs.writeFile(file("_techspec.draft.md"), originals["_techspec.md"]);
+    assert.equal((await stage("techspec", "--drafts")).exitCode, 0);
+    assert.equal((await stage("tasks", "--drafts")).exitCode, 1);
+
+    await fs.writeFile(file("task_01.md"), originals["task_01.md"]);
+    result = await stage("tasks", "--drafts");
+    assert.equal(result.exitCode, 1);
+    assert.ok(result.payload.feature.findings.completeness.includes("Missing _tasks.md."));
+    assert.equal(result.payload.feature.planningPreflight.verdict, "FAIL");
+    await fs.writeFile(file("_tasks.md"), originals["_tasks.md"]);
+    assert.equal((await stage("tasks", "--drafts")).exitCode, 0);
+    await fs.writeFile(file("_prd.draft.md"), "# Empty proposed revision\n");
+    for (const name of ["prd", "baseline", "techspec", "tasks"]) {
+      result = await stage(name, "--drafts");
+      assert.equal(result.exitCode, 1);
+      assert.match(result.payload.feature.findings.completeness.join("\n"), /_prd\.draft\.md.*CAP/);
+    }
+    assert.equal((await stage("prd")).exitCode, 0);
+    assert.equal(await fs.readFile(file("_prd.md"), "utf8"), originals["_prd.md"]);
+
+    for (const name of ["_baseline.md", "_techspec.md"]) {
+      await fs.writeFile(file(name), originals[name]);
+    }
+    assert.equal((await stage("tasks")).exitCode, 0);
+    assert.equal((await verify()).exitCode, 1);
+    assert.equal((await verify("--gate", "planning-ready")).exitCode, 1);
+    for (const name of ["prd", "baseline", "techspec"]) await fs.unlink(file(`_${name}.draft.md`));
+    assert.equal((await verify("--gate", "planning-ready")).exitCode, 0);
+
+    const other = await writePlanningReadyFeature(root, ["other"]);
+    await fs.writeFile(path.join(other, "_prd.md"), "TODO\n");
+    result = await stage("prd");
+    assert.equal(result.payload.mode, "workspace");
+    assert.equal(result.exitCode, 1);
+    assert.equal((await stage("prd", "--feature", "commerce/checkout")).exitCode, 0);
+    const { stdout } = createIo();
+    assert.equal(await runCli(["verify", "--stage", "prd", "--drafts", "--feature", "checkout"], root, io(stdout)), 0);
+    assert.match(stdout.value(), /Planning preflight: prd \(prefer drafts\)/);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 }
 
 async function testPlanningReadyStrictRegressions() {

@@ -29,6 +29,7 @@ Leia `references/planning-context-isolation.md` antes de despachar o primeiro wo
 - Opcional: slug desejado para uma feature flat em `tasks/<slug>/`.
 - Opcional: `_idea.md`, `_prd.md` ou `_techspec.md` ja existente para modo de atualizacao.
 - Opcional: pedir baseline tecnico reproduzivel e gate semantico `planning-ready`.
+- Para conferir uma fase a pedido do usuário, rode `flow-sdd verify --project <workspace> --feature <id-ou-path> --stage <prd|baseline|techspec|tasks>`. Acrescente `--drafts` para verificar os rascunhos disponíveis. O resultado vale até a fase selecionada. A aprovação do conteúdo e a promoção dos rascunhos seguem o fluxo habitual.
 
 ## Resolucao da Feature
 

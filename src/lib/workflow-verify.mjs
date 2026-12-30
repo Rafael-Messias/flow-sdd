@@ -1,17 +1,21 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { collectPlanningReadiness } from "./planning-readiness.mjs";
+import { collectPlanningReadiness, validatePlanningOptions } from "./planning-readiness.mjs";
 import { collectWorkflowStatus } from "./workflow-status.mjs";
 
-export async function collectWorkflowVerification({ projectRoot, feature, initiative, config = {}, gate = null }) {
+export async function collectWorkflowVerification({ projectRoot, feature, initiative, config = {}, gate = null, stage = null, drafts = false }) {
+  validatePlanningOptions({ gate, stage, drafts });
+  const selection = stage ? { stage, drafts } : gate ? { gate } : {};
   const status = await collectWorkflowStatus({ projectRoot, feature, initiative, config });
   const validateCodePaths = status.workspace.validateCodePaths === true;
 
   if (status.mode === "empty") {
-    if (gate === "planning-ready") {
+    if (stage || gate === "planning-ready") {
       const findings = {
-        completeness: ["Planning Ready requires at least one workflow feature under tasks/."],
+        completeness: [stage
+          ? "Planning preflight requires at least one workflow feature under tasks/."
+          : "Planning Ready requires at least one workflow feature under tasks/."],
         correctness: [],
         coherence: [],
         warnings: []
@@ -24,11 +28,11 @@ export async function collectWorkflowVerification({ projectRoot, feature, initia
         workflowRoots: status.workflowRoots,
         features: [],
         nextStep: status.nextStep,
-        gate,
+        ...selection,
         findings,
         counts,
-        planningReadiness: {
-          gate,
+        [stage ? "planningPreflight" : "planningReadiness"]: {
+          ...selection,
           verdict: "FAIL",
           findings,
           counts,
@@ -54,25 +58,25 @@ export async function collectWorkflowVerification({ projectRoot, feature, initia
       workflowRoots: status.workflowRoots,
       features: [],
       nextStep: status.nextStep,
-      ...(gate ? { gate } : {})
+      ...selection
     };
   }
 
   if (status.mode === "feature") {
-    const report = await verifyFeature(status.feature, projectRoot, status.workspace, validateCodePaths, gate);
+    const report = await verifyFeature(status.feature, projectRoot, status.workspace, validateCodePaths, selection);
     return {
       mode: "feature",
       workspace: status.workspace,
       verdict: report.verdict,
       workflowRoots: status.workflowRoots,
       feature: report,
-      ...(gate ? { gate } : {})
+      ...selection
     };
   }
 
   const features = [];
   for (const item of status.features) {
-    features.push(await verifyFeature(item, projectRoot, status.workspace, validateCodePaths, gate));
+    features.push(await verifyFeature(item, projectRoot, status.workspace, validateCodePaths, selection));
   }
 
   return {
@@ -82,19 +86,28 @@ export async function collectWorkflowVerification({ projectRoot, feature, initia
     workflowRoots: status.workflowRoots,
     features,
     nextStep: status.nextStep,
-    ...(gate ? { gate } : {})
+    ...selection
   };
 }
 
-async function verifyFeature(feature, projectRoot, workspace, validateCodePaths, gate) {
+async function verifyFeature(feature, projectRoot, workspace, validateCodePaths, { gate, stage, drafts }) {
   const findings = {
     completeness: [],
     correctness: [],
     coherence: [],
     warnings: []
   };
-  const taskMap = new Map(feature.tasks.files.map((task) => [task.id, task]));
-  const masterList = feature.tasks.masterList;
+  if (stage) {
+    const planningPreflight = await collectPlanningReadiness({ featureDirectory: feature.directory, stage, drafts });
+    if (stage === "tasks") {
+      if (!feature.artifacts.tasksMasterPresent) findings.completeness.push("Missing _tasks.md.");
+      checkTaskParsing(feature, findings);
+      await checkTaskFiles(feature, findings, projectRoot, false);
+      checkMasterList(feature, findings);
+    }
+    return buildFeatureReport(feature, findings, { planningPreflight });
+  }
+
   const allTasksCompleted = feature.tasks.total > 0 && feature.tasks.counts.completed === feature.tasks.total;
   const hasFinalValidationArtifacts =
     feature.validation.testPlanPresent ||
@@ -133,13 +146,7 @@ async function verifyFeature(feature, projectRoot, workspace, validateCodePaths,
     findings.completeness.push("Missing _contracts.md for a multi-project service integration.");
   }
 
-  if (feature.tasks.invalidFiles.length > 0) {
-    findings.correctness.push(`Task frontmatter needs repair: ${feature.tasks.invalidFiles.join(", ")}.`);
-  }
-
-  if (masterList.present && masterList.error) {
-    findings.correctness.push(`_tasks.md could not be parsed cleanly: ${masterList.error}.`);
-  }
+  checkTaskParsing(feature, findings);
 
   if (allTasksCompleted && feature.reviews.rounds === 0) {
     findings.completeness.push("All tasks are completed, but no review round exists yet.");
@@ -161,6 +168,95 @@ async function verifyFeature(feature, projectRoot, workspace, validateCodePaths,
     findings.coherence.push("Final validation artifacts exist even though not all task files are completed.");
   }
 
+  await checkTaskFiles(feature, findings, projectRoot, validateCodePaths);
+
+  checkMasterList(feature, findings);
+
+  const reviewRoots = collectReviewReferenceRoots(feature, workspace, projectRoot);
+  for (const reviewDirectory of feature.reviews.directories) {
+    for (const issue of reviewDirectory.issues) {
+      if (issue.error) {
+        findings.correctness.push(`${reviewDirectory.name}/${issue.name} has invalid frontmatter.`);
+      }
+
+      if (validateCodePaths && issue.file && issue.file !== "unknown") {
+        const resolution = await resolveAuthorizedReference(issue.file, reviewRoots);
+        if (resolution === "unsafe") {
+          findings.correctness.push(`${reviewDirectory.name}/${issue.name} points to unsafe file path ${issue.file}.`);
+        } else if (resolution === "missing") {
+          findings.correctness.push(`${reviewDirectory.name}/${issue.name} points to missing file ${issue.file}.`);
+        }
+      }
+    }
+  }
+
+  if (feature.requirements.requiresReleasePlan && !feature.artifacts.releasePlanPresent) {
+    findings.warnings.push("_release-plan.md is recommended for multi-project release orchestration.");
+  }
+
+  if (feature.requirements.requiresRollbackPlan && !feature.artifacts.rollbackPlanPresent) {
+    findings.warnings.push("_rollback-plan.md is recommended when the feature changes data or critical integrations.");
+  }
+
+  for (const warning of feature.warnings) {
+    findings.warnings.push(warning);
+  }
+
+  const planningReadiness = gate === "planning-ready"
+    ? await collectPlanningReadiness({ featureDirectory: feature.directory })
+    : null;
+  return buildFeatureReport(feature, findings, planningReadiness ? { planningReadiness } : {});
+}
+
+function buildFeatureReport(feature, findings, detail) {
+  const planning = detail.planningReadiness ?? detail.planningPreflight;
+  if (planning) {
+    for (const category of Object.keys(findings)) {
+      findings[category].push(...planning.findings[category]);
+    }
+  }
+
+  const counts = {
+    completeness: findings.completeness.length,
+    correctness: findings.correctness.length,
+    coherence: findings.coherence.length,
+    warnings: findings.warnings.length
+  };
+  const verdict = counts.completeness + counts.correctness + counts.coherence === 0 ? "PASS" : "FAIL";
+
+  return {
+    name: feature.name,
+    id: feature.id,
+    qualifiedId: feature.qualifiedId,
+    initiative: feature.initiative,
+    parentDocuments: feature.parentDocuments,
+    initiativePrdPresent: feature.initiativePrdPresent,
+    mode: feature.mode,
+    directory: feature.directory,
+    workflowRoot: feature.workflowRoot,
+    phase: feature.phase,
+    verdict,
+    findings,
+    counts,
+    projects: feature.projects,
+    artifacts: feature.artifacts,
+    nextStep: feature.nextStep,
+    ...(detail.planningPreflight ? { planningPreflight: { ...planning, verdict, counts, findings } } : detail)
+  };
+}
+
+function checkTaskParsing(feature, findings) {
+  const masterList = feature.tasks.masterList;
+  if (feature.tasks.invalidFiles.length > 0) {
+    findings.correctness.push(`Task frontmatter needs repair: ${feature.tasks.invalidFiles.join(", ")}.`);
+  }
+
+  if (masterList.present && masterList.error) {
+    findings.correctness.push(`_tasks.md could not be parsed cleanly: ${masterList.error}.`);
+  }
+}
+
+async function checkTaskFiles(feature, findings, projectRoot, validateCodePaths) {
   for (const task of feature.tasks.files) {
     if (task.status === "unknown") {
       findings.correctness.push(`${task.name} has an unsupported status value.`);
@@ -202,7 +298,11 @@ async function verifyFeature(feature, projectRoot, workspace, validateCodePaths,
       }
     }
   }
+}
 
+function checkMasterList(feature, findings) {
+  const taskMap = new Map(feature.tasks.files.map((task) => [task.id, task]));
+  const masterList = feature.tasks.masterList;
   if (masterList.present && !masterList.error) {
     const masterMap = new Map(masterList.rows.map((row) => [row.id, row]));
 
@@ -244,73 +344,6 @@ async function verifyFeature(feature, projectRoot, workspace, validateCodePaths,
       }
     }
   }
-
-  const reviewRoots = collectReviewReferenceRoots(feature, workspace, projectRoot);
-  for (const reviewDirectory of feature.reviews.directories) {
-    for (const issue of reviewDirectory.issues) {
-      if (issue.error) {
-        findings.correctness.push(`${reviewDirectory.name}/${issue.name} has invalid frontmatter.`);
-      }
-
-      if (validateCodePaths && issue.file && issue.file !== "unknown") {
-        const resolution = await resolveAuthorizedReference(issue.file, reviewRoots);
-        if (resolution === "unsafe") {
-          findings.correctness.push(`${reviewDirectory.name}/${issue.name} points to unsafe file path ${issue.file}.`);
-        } else if (resolution === "missing") {
-          findings.correctness.push(`${reviewDirectory.name}/${issue.name} points to missing file ${issue.file}.`);
-        }
-      }
-    }
-  }
-
-  if (feature.requirements.requiresReleasePlan && !feature.artifacts.releasePlanPresent) {
-    findings.warnings.push("_release-plan.md is recommended for multi-project release orchestration.");
-  }
-
-  if (feature.requirements.requiresRollbackPlan && !feature.artifacts.rollbackPlanPresent) {
-    findings.warnings.push("_rollback-plan.md is recommended when the feature changes data or critical integrations.");
-  }
-
-  for (const warning of feature.warnings) {
-    findings.warnings.push(warning);
-  }
-
-  const planningReadiness = gate === "planning-ready"
-    ? await collectPlanningReadiness({ featureDirectory: feature.directory })
-    : null;
-  if (planningReadiness) {
-    for (const category of Object.keys(findings)) {
-      findings[category].push(...planningReadiness.findings[category]);
-    }
-  }
-
-  const counts = {
-    completeness: findings.completeness.length,
-    correctness: findings.correctness.length,
-    coherence: findings.coherence.length,
-    warnings: findings.warnings.length
-  };
-  const verdict = counts.completeness + counts.correctness + counts.coherence === 0 ? "PASS" : "FAIL";
-
-  return {
-    name: feature.name,
-    id: feature.id,
-    qualifiedId: feature.qualifiedId,
-    initiative: feature.initiative,
-    parentDocuments: feature.parentDocuments,
-    initiativePrdPresent: feature.initiativePrdPresent,
-    mode: feature.mode,
-    directory: feature.directory,
-    workflowRoot: feature.workflowRoot,
-    phase: feature.phase,
-    verdict,
-    findings,
-    counts,
-    projects: feature.projects,
-    artifacts: feature.artifacts,
-    nextStep: feature.nextStep,
-    ...(planningReadiness ? { planningReadiness } : {})
-  };
 }
 
 function sameDependencies(left, right) {

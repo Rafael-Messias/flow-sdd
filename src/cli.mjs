@@ -21,7 +21,7 @@ Usage:
   flow-sdd doctor [--project <path>] [--strict]
   flow-sdd status [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
   flow-sdd next [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
-  flow-sdd verify [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--gate planning-ready] [--json]
+  flow-sdd verify [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--gate planning-ready | --stage <prd|baseline|techspec|tasks> [--drafts]] [--json]
   flow-sdd impact [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
   flow-sdd projects [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
   flow-sdd contracts [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
@@ -30,6 +30,14 @@ Usage:
 export async function runCli(argv, cwd, io) {
   const { positionals, options } = parseArgs(argv);
   const command = positionals[0] ?? "help";
+  if (options.stage !== undefined || options.drafts !== undefined) {
+    if (!["verify", "flow-verify"].includes(command)) {
+      throw new Error("--stage and --drafts apply only to verify.");
+    }
+    if (positionals.length !== 1) {
+      throw new Error("Unexpected positional argument. --drafts is a flag and takes no value.");
+    }
+  }
   const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const context = { cwd, io, packageRoot };
 
@@ -78,7 +86,7 @@ function parseArgs(argv) {
       continue;
     }
 
-    if (token === "--json" || token === "--strict") {
+    if (token === "--json" || token === "--strict" || token === "--drafts") {
       options[toOptionKey(token)] = true;
       continue;
     }

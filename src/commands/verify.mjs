@@ -13,6 +13,8 @@ export async function runVerify({ options, context }) {
     feature: options.feature,
     initiative: options.initiative,
     config,
+    stage: options.stage,
+    drafts: options.drafts,
     gate
   });
 
@@ -57,12 +59,19 @@ function renderHumanVerify(payload, stdout) {
   if (payload.gate) {
     stdout.write(`Gate: ${payload.gate}\n`);
   }
+  if (payload.stage) {
+    stdout.write(`Planning preflight: ${payload.stage} (${payload.drafts ? "prefer drafts" : "canonical files"})\n`);
+  }
   stdout.write(`Verdict: ${payload.verdict}\n`);
 
   if (payload.mode === "empty") {
-    stdout.write(payload.gate
-      ? "\nNo workflow features found. The requested gate cannot pass.\n"
-      : "\nNo workflow features found. Nothing to verify.\n");
+    if (payload.stage) {
+      stdout.write("\nNo workflow features found for the requested preflight.\n");
+    } else {
+      stdout.write(payload.gate
+        ? "\nNo workflow features found. The requested gate cannot pass.\n"
+        : "\nNo workflow features found. Nothing to verify.\n");
+    }
     if (payload.findings) {
       renderCategory("Completeness", payload.findings.completeness, stdout);
       renderCategory("Correctness", payload.findings.correctness, stdout);
