@@ -21,6 +21,9 @@ await testInitiativeHierarchyAndFilters();
 await testInitiativeMetadataAndPathSafety();
 await testPlanningReadyGateAndDrafts();
 await testPlanningReadyStrictRegressions();
+await testPlanningPreflightDrafts();
+await testPlanningPreflightStages();
+await testPlanningPreflightSelection();
 await testSkillDriftAndConfiguredContext();
 await testInvalidToolSelection();
 
@@ -1173,6 +1176,185 @@ ${YAML.stringify({
   result = await runJsonCommand(["verify", "--project", sharedRoot, "--feature", "shared-footprint", "--gate", "planning-ready"], sharedRoot);
   assert.equal(result.exitCode, 0);
   assert.equal(result.payload.feature.planningReadiness.verdict, "PASS");
+  result = await runJsonCommand(["verify", "--stage", "tasks"], sharedRoot);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.payload.feature.planningPreflight.verdict, "PASS");
+}
+
+async function testPlanningPreflightDrafts() {
+  const root = await makeTempProjectRoot();
+  const directory = path.join(root, "tasks", "checkout");
+  await fs.mkdir(directory, { recursive: true });
+  const draft = path.join(directory, "_prd.draft.md");
+  const prd = "# PRD\n\n## CAP-001 Confirmar pedido\n";
+  await fs.writeFile(draft, prd);
+  const verify = ["verify", "--project", root, "--feature", "checkout"];
+  const preflight = (stage, ...options) => runJsonCommand([...verify, "--stage", stage, ...options], root);
+
+  const first = await preflight("prd", "--drafts");
+  assert.equal(first.exitCode, 0);
+  assert.equal(first.payload.stage, "prd");
+  assert.equal(first.payload.drafts, true);
+  assert.equal(first.payload.verdict, "PASS");
+  assert.equal(first.payload.feature.planningPreflight.verdict, "PASS");
+  assert.deepEqual(first.payload.feature.planningPreflight.traceability.capabilities, ["CAP-001"]);
+  assert.deepEqual(await preflight("prd", "--drafts"), first);
+  assert.deepEqual(await fs.readdir(directory), ["_prd.draft.md"]);
+  assert.equal(await fs.readFile(draft, "utf8"), prd);
+
+  let result = await preflight("prd");
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.payload.drafts, false);
+  assert.match(result.payload.feature.findings.completeness.join("\n"), /_prd\.md/);
+  result = await preflight("baseline", "--drafts");
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.findings.completeness.join("\n"), /_baseline\.md/);
+  result = await runJsonCommand([...verify, "--gate", "planning-ready"], root);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.findings.completeness.join("\n"), /Pending planning draft _prd\.draft\.md/);
+
+  await writePlanningReadyFeature(root, ["checkout"]);
+  await fs.writeFile(draft, "");
+  for (const stage of ["prd", "baseline", "techspec", "tasks"]) {
+    result = await preflight(stage, "--drafts");
+    assert.equal(result.exitCode, 1);
+    assert.match(result.payload.feature.findings.completeness.join("\n"), /_prd\.draft\.md.*CAP/);
+  }
+  assert.equal((await preflight("prd")).exitCode, 0);
+  await fs.writeFile(draft, prd + "## CAP-001 TODO\n");
+  result = await preflight("prd", "--drafts");
+  assert.equal(result.exitCode, 1);
+  const errors = result.payload.feature.findings.correctness.join("\n");
+  assert.match(errors, /_prd\.draft\.md defines CAP-001 more than once/);
+  assert.match(errors, /_prd\.draft\.md contains an unresolved placeholder/);
+
+  await fs.writeFile(draft, prd);
+  for (const args of [verify, [...verify, "--gate", "planning-ready"]]) {
+    result = await runJsonCommand(args, root);
+    assert.equal(result.exitCode, 1);
+    assert.match(result.payload.feature.findings.completeness.join("\n"), /Pending planning draft _prd\.draft\.md/);
+    assert.equal("planningPreflight" in result.payload.feature, false);
+    assert.equal("stage" in result.payload, false);
+    assert.equal("drafts" in result.payload, false);
+  }
+  await fs.rename(draft, path.join(directory, "_prd.md"));
+  assert.equal((await runJsonCommand([...verify, "--gate", "planning-ready"], root)).exitCode, 0);
+}
+
+async function testPlanningPreflightStages() {
+  const root = await makeTempProjectRoot();
+  const directory = await writePlanningReadyFeature(root, ["cart"]);
+  const file = (name) => path.join(directory, name);
+  const preflight = (stage, ...options) => runJsonCommand(["verify", "--stage", stage, ...options], root);
+  const baseline = await fs.readFile(file("_baseline.md"), "utf8");
+  await fs.writeFile(file("_baseline.draft.md"), baseline.replaceAll("CAP-001", "CAP-999"));
+  let result = await preflight("baseline", "--drafts");
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.findings.correctness.join("\n"), /_baseline\.draft\.md.*unknown CAP identifier CAP-999/);
+  assert.match(result.payload.feature.findings.coherence.join("\n"), /_baseline\.draft\.md does not trace CAP identifier CAP-001/);
+  await fs.rename(file("_baseline.md"), file("_baseline.draft.md"));
+  const techspec = await fs.readFile(file("_techspec.md"), "utf8");
+  await fs.writeFile(file("_techspec.md"), "# Incomplete");
+  assert.equal((await preflight("baseline", "--drafts")).exitCode, 0);
+  result = await preflight("techspec", "--drafts");
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.findings.completeness.join("\n"), /_techspec\.md.*CMP/);
+
+  await fs.writeFile(file("_techspec.draft.md"), techspec.replace("modify | src/cart.mjs", "src/cart.mjs | modify"));
+  await fs.writeFile(file("_tasks.draft.md"), "Invalid draft");
+  await fs.writeFile(file("task_01.draft.md"), "Invalid draft");
+  assert.equal((await preflight("tasks", "--drafts")).exitCode, 0);
+  await fs.writeFile(file("_techspec.draft.md"), techspec.replace("modify", "unsupported"));
+  result = await preflight("techspec", "--drafts");
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.findings.correctness.join("\n"), /_techspec\.draft\.md.*unsupported action/);
+  await fs.rename(file("_baseline.draft.md"), file("_baseline.md"));
+  await fs.writeFile(file("_techspec.md"), techspec);
+  await fs.rename(file("_tasks.md"), file("_tasks.draft.md"));
+  await fs.rename(file("task_01.md"), file("task_01.draft.md"));
+  assert.equal((await preflight("techspec")).exitCode, 0);
+  result = await preflight("tasks");
+  assert.equal(result.exitCode, 1);
+  const missing = result.payload.feature.findings.completeness.join("\n");
+  assert.match(missing, /Missing _tasks\.md/);
+  assert.match(missing, /No individual task files/);
+
+  await fs.rename(file("_tasks.draft.md"), file("_tasks.md"));
+  await fs.rename(file("task_01.draft.md"), file("task_01.md"));
+  await fs.writeFile(file("_test_plan.md"), "# Early validation");
+  assert.equal((await preflight("tasks")).exitCode, 0);
+  const task = file("task_01.md");
+  const original = await fs.readFile(task, "utf8");
+  await fs.writeFile(task, "# Missing frontmatter");
+  result = await preflight("tasks");
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.planningPreflight.findings.correctness.join("\n"), /Task frontmatter needs repair/);
+  await fs.writeFile(task, original);
+  await updateTaskFrontmatter(task, (data) => ({ ...data, title: "Different title" }));
+  result = await preflight("tasks");
+  assert.equal(result.exitCode, 1);
+  const { feature } = result.payload;
+  for (const report of [result.payload, feature, feature.planningPreflight]) {
+    assert.equal(report.verdict, "FAIL");
+  }
+  assert.deepEqual(feature.planningPreflight.findings, feature.findings);
+  assert.deepEqual(feature.planningPreflight.counts, feature.counts);
+  assert.match(feature.findings.coherence.join("\n"), /title differs/);
+  await updateTaskFrontmatter(task, (data) => ({ ...data, components: ["CMP-999"], dependencies: ["task_99"] }));
+  result = await preflight("tasks");
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.findings.correctness.join("\n"), /unknown CMP identifier CMP-999/);
+  assert.match(result.payload.feature.findings.coherence.join("\n"), /depends on missing task id/);
+  await fs.writeFile(task, original.replace("src/cart.mjs", "src/other.mjs"));
+  result = await preflight("tasks");
+  assert.equal(result.exitCode, 1);
+  assert.match(result.payload.feature.findings.coherence.join("\n"), /unplanned item/);
+  assert.equal((await preflight("techspec")).exitCode, 0);
+}
+
+async function testPlanningPreflightSelection() {
+  const root = await makeTempProjectRoot();
+  const args = ["flow-verify", "--drafts", "--stage", "prd"];
+  let result = await runJsonCommand(args, root);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.payload.mode, "empty");
+  assert.equal(result.payload.verdict, "FAIL");
+  const stdout = createBuffer();
+  assert.equal(await runCli(args, root, io(stdout)), 1);
+  assert.match(stdout.value(), /preflight: prd .*drafts: preferred/);
+  assert.match(stdout.value(), /No workflow features found/);
+
+  const flat = await writePlanningReadyFeature(root, ["cart"]);
+  await fs.writeFile(path.join(flat, "_prd.draft.md"), "# Incomplete");
+  await writePlanningReadyFeature(root, ["commerce", "features", "checkout"]);
+  for (const selector of [["--initiative", "commerce"], ["--feature", "commerce/checkout"], ["--feature", "tasks/commerce/features/checkout"]]) {
+    result = await runJsonCommand([...args, ...selector], root);
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.payload.feature.qualifiedId, "commerce/checkout");
+    assert.equal(result.payload.feature.initiative, "commerce");
+  }
+  result = await runJsonCommand([...args, "--initiative", "unknown"], root);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.payload.mode, "empty");
+  result = await runJsonCommand(args, root);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.payload.verdict, "FAIL");
+  assert.deepEqual(Object.fromEntries(result.payload.features.map((feature) => [
+    feature.qualifiedId, feature.planningPreflight.verdict
+  ])), { cart: "FAIL", "commerce/checkout": "PASS" });
+
+  for (const [invalid, option] of [
+    [["verify", "--stage"], /--stage/],
+    [["verify", "--stage", "other"], /--stage/],
+    [["verify", "--drafts"], /--drafts/],
+    [["verify", "--stage", "prd", "--drafts", "false"], /--drafts/],
+    [["verify", "--stage", "prd", "--drafts=false"], /--drafts/],
+    [["flow-verify", "--gate", "planning-ready", "--stage", "prd"], /--stage.*--gate/],
+    [["status", "--stage", "tasks"], /--stage/],
+    [["next", "--drafts"], /--drafts/]
+  ]) {
+    await assert.rejects(runCli(invalid, root, createIo()), option);
+  }
 }
 
 async function testSkillDriftAndConfiguredContext() {
