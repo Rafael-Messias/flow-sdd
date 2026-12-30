@@ -253,6 +253,31 @@ npx flow-sdd verify --project . --feature shopping-cart
 npx flow-sdd verify --project . --feature shopping-cart --gate planning-ready
 ```
 
+#### Optional planning preflight
+
+Run `verify --stage` (or its alias `flow-verify --stage`) to check a plan as you write it. Each stage includes the checks above it.
+
+| Stage | Additional checks |
+| --- | --- |
+| `prd` | Capability definitions (`CAP`), duplicates and placeholders |
+| `baseline` | Evidence (`EVD`), absence searches (`ABS`) and coverage of PRD capabilities |
+| `techspec` | Components (`CMP`), capability and baseline links, technical deltas and nominal footprint per component |
+| `tasks` | Task list, frontmatter, dependencies, capability and component coverage, and exact footprint assignments |
+
+For example, if checkout has only a valid `_prd.draft.md`, the first command passes. The second reports a missing `_prd.md`. The final gate still reports the pending draft and missing artifacts.
+
+```bash
+npx flow-sdd verify --feature checkout --stage prd --drafts --json
+npx flow-sdd verify --feature checkout --stage prd
+npx flow-sdd verify --feature checkout --gate planning-ready
+```
+
+By default, preflight reads canonical files. With `--drafts`, it prefers each available PRD, baseline or TechSpec draft independently and uses the canonical file only when that draft is absent. An empty or invalid draft fails the check. Tasks always use `_tasks.md` and `task_<number>.md`.
+
+Preflight is read-only. A pass neither promotes drafts nor approves the plan. Use `--drafts` only with `--stage`. Run `--gate planning-ready` separately after promotion for the full audit and semantic checks.
+
+JSON includes `stage`, `drafts` and `verdict` at the root and `planningPreflight` on each feature. The command exits with 0 when all selected features pass and 1 when any fails or the selection is empty.
+
 ### 4. Execute in the LLM client
 
 ```text
