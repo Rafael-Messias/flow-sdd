@@ -11,6 +11,7 @@ import { runProjects } from "./commands/projects.mjs";
 import { runStatus } from "./commands/status.mjs";
 import { runUpdate } from "./commands/update.mjs";
 import { runVerify } from "./commands/verify.mjs";
+import { PLANNING_STAGES } from "./lib/planning-readiness.mjs";
 
 const HELP_TEXT = `flow-sdd
 
@@ -21,7 +22,10 @@ Usage:
   flow-sdd doctor [--project <path>] [--strict]
   flow-sdd status [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
   flow-sdd next [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
-  flow-sdd verify [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--gate planning-ready] [--json]
+  flow-sdd verify [--project <path>] [--feature <name-or-path>] [--initiative <name>]
+                  [--gate planning-ready | --stage <${PLANNING_STAGES.join("|")}> [--drafts]] [--json]
+    --stage checks planning through the selected stage. --drafts prefers available drafts.
+    Alias: flow-verify
   flow-sdd impact [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
   flow-sdd projects [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
   flow-sdd contracts [--project <path>] [--feature <name-or-path>] [--initiative <name>] [--json]
@@ -30,6 +34,16 @@ Usage:
 export async function runCli(argv, cwd, io) {
   const { positionals, options } = parseArgs(argv);
   const command = positionals[0] ?? "help";
+  if (command !== "verify" && command !== "flow-verify") {
+    for (const key of ["stage", "drafts"]) {
+      if (options[key] !== undefined) {
+        throw new Error(`--${key} is only supported by verify and flow-verify.`);
+      }
+    }
+  }
+  if (options.drafts && positionals.length > 1) {
+    throw new Error("--drafts is a flag and does not accept a value.");
+  }
   const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const context = { cwd, io, packageRoot };
 
@@ -78,7 +92,10 @@ function parseArgs(argv) {
       continue;
     }
 
-    if (token === "--json" || token === "--strict") {
+    if (token.startsWith("--drafts=")) {
+      throw new Error("--drafts is a flag and does not accept a value.");
+    }
+    if (token === "--json" || token === "--strict" || token === "--drafts") {
       options[toOptionKey(token)] = true;
       continue;
     }

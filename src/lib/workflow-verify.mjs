@@ -1,22 +1,28 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { collectPlanningReadiness } from "./planning-readiness.mjs";
+import { collectPlanningReadiness, validatePlanningOptions } from "./planning-readiness.mjs";
 import { collectWorkflowStatus } from "./workflow-status.mjs";
 
-export async function collectWorkflowVerification({ projectRoot, feature, initiative, config = {}, gate = null }) {
+export async function collectWorkflowVerification({ projectRoot, feature, initiative, config = {}, gate = null, stage, drafts = false }) {
+  validatePlanningOptions({ gate, stage, drafts });
   const status = await collectWorkflowStatus({ projectRoot, feature, initiative, config });
-  const validateCodePaths = status.workspace.validateCodePaths === true;
+  const options = { projectRoot, workspace: status.workspace, gate, stage, drafts };
+  const selection = stage ? { stage, drafts } : gate ? { gate } : {};
 
   if (status.mode === "empty") {
-    if (gate === "planning-ready") {
+    if (stage || gate === "planning-ready") {
+      const label = stage ? "Planning preflight" : "Planning Ready";
       const findings = {
-        completeness: ["Planning Ready requires at least one workflow feature under tasks/."],
+        completeness: [`${label} requires at least one workflow feature under tasks/.`],
         correctness: [],
         coherence: [],
         warnings: []
       };
       const counts = { completeness: 1, correctness: 0, coherence: 0, warnings: 0 };
+      if (stage) {
+        return { ...status, ...selection, verdict: "FAIL", findings, counts };
+      }
       return {
         mode: "empty",
         workspace: status.workspace,
@@ -54,25 +60,25 @@ export async function collectWorkflowVerification({ projectRoot, feature, initia
       workflowRoots: status.workflowRoots,
       features: [],
       nextStep: status.nextStep,
-      ...(gate ? { gate } : {})
+      ...selection
     };
   }
 
   if (status.mode === "feature") {
-    const report = await verifyFeature(status.feature, projectRoot, status.workspace, validateCodePaths, gate);
+    const report = await verifyFeature(status.feature, options);
     return {
       mode: "feature",
       workspace: status.workspace,
       verdict: report.verdict,
       workflowRoots: status.workflowRoots,
       feature: report,
-      ...(gate ? { gate } : {})
+      ...selection
     };
   }
 
   const features = [];
   for (const item of status.features) {
-    features.push(await verifyFeature(item, projectRoot, status.workspace, validateCodePaths, gate));
+    features.push(await verifyFeature(item, options));
   }
 
   return {
@@ -82,19 +88,32 @@ export async function collectWorkflowVerification({ projectRoot, feature, initia
     workflowRoots: status.workflowRoots,
     features,
     nextStep: status.nextStep,
-    ...(gate ? { gate } : {})
+    ...selection
   };
 }
 
-async function verifyFeature(feature, projectRoot, workspace, validateCodePaths, gate) {
+async function verifyFeature(feature, { projectRoot, workspace, gate, stage, drafts }) {
+  const validateCodePaths = workspace.validateCodePaths === true;
   const findings = {
     completeness: [],
     correctness: [],
     coherence: [],
     warnings: []
   };
-  const taskMap = new Map(feature.tasks.files.map((task) => [task.id, task]));
-  const masterList = feature.tasks.masterList;
+  if (stage) {
+    if (stage === "tasks") {
+      checkTaskFiles(feature, findings);
+      await checkTaskConsistency(feature, findings);
+    }
+    const planningPreflight = await collectPlanningReadiness({
+      featureDirectory: feature.directory,
+      stage,
+      drafts,
+      findings
+    });
+    return featureReport(feature, planningPreflight, { planningPreflight });
+  }
+
   const allTasksCompleted = feature.tasks.total > 0 && feature.tasks.counts.completed === feature.tasks.total;
   const hasFinalValidationArtifacts =
     feature.validation.testPlanPresent ||
@@ -117,13 +136,7 @@ async function verifyFeature(feature, projectRoot, workspace, validateCodePaths,
     findings.completeness.push("Missing _techspec.md.");
   }
 
-  if (!feature.artifacts.tasksMasterPresent) {
-    findings.completeness.push("Missing _tasks.md.");
-  }
-
-  if (feature.tasks.total === 0) {
-    findings.completeness.push("No individual task files were found.");
-  }
+  checkTaskFiles(feature, findings);
 
   if (feature.mode === "multi-project" && feature.requirements.requiresImpactMap && !feature.artifacts.impactMapPresent) {
     findings.completeness.push("Missing _impact-map.md for a multi-project feature.");
@@ -131,14 +144,6 @@ async function verifyFeature(feature, projectRoot, workspace, validateCodePaths,
 
   if (feature.mode === "multi-project" && feature.requirements.requiresContracts && !feature.artifacts.contractsPresent) {
     findings.completeness.push("Missing _contracts.md for a multi-project service integration.");
-  }
-
-  if (feature.tasks.invalidFiles.length > 0) {
-    findings.correctness.push(`Task frontmatter needs repair: ${feature.tasks.invalidFiles.join(", ")}.`);
-  }
-
-  if (masterList.present && masterList.error) {
-    findings.correctness.push(`_tasks.md could not be parsed cleanly: ${masterList.error}.`);
   }
 
   if (allTasksCompleted && feature.reviews.rounds === 0) {
@@ -160,6 +165,75 @@ async function verifyFeature(feature, projectRoot, workspace, validateCodePaths,
   if (hasFinalValidationArtifacts && !allTasksCompleted) {
     findings.coherence.push("Final validation artifacts exist even though not all task files are completed.");
   }
+
+  await checkTaskConsistency(feature, findings, projectRoot, validateCodePaths);
+  await checkReviewAndWarnings(feature, findings, projectRoot, workspace, validateCodePaths);
+
+  const planningReadiness = gate === "planning-ready"
+    ? await collectPlanningReadiness({ featureDirectory: feature.directory })
+    : null;
+  if (planningReadiness) {
+    for (const category of Object.keys(findings)) {
+      findings[category].push(...planningReadiness.findings[category]);
+    }
+  }
+
+  const counts = {
+    completeness: findings.completeness.length,
+    correctness: findings.correctness.length,
+    coherence: findings.coherence.length,
+    warnings: findings.warnings.length
+  };
+  const verdict = counts.completeness + counts.correctness + counts.coherence === 0 ? "PASS" : "FAIL";
+
+  return featureReport(feature, { verdict, findings, counts }, planningReadiness ? { planningReadiness } : {});
+}
+
+function featureReport(feature, { verdict, findings, counts }, detail) {
+  return {
+    name: feature.name,
+    id: feature.id,
+    qualifiedId: feature.qualifiedId,
+    initiative: feature.initiative,
+    parentDocuments: feature.parentDocuments,
+    initiativePrdPresent: feature.initiativePrdPresent,
+    mode: feature.mode,
+    directory: feature.directory,
+    workflowRoot: feature.workflowRoot,
+    phase: feature.phase,
+    verdict,
+    findings,
+    counts,
+    projects: feature.projects,
+    artifacts: feature.artifacts,
+    nextStep: feature.nextStep,
+    ...detail
+  };
+}
+
+function checkTaskFiles(feature, findings) {
+  const { masterList } = feature.tasks;
+
+  if (!feature.artifacts.tasksMasterPresent) {
+    findings.completeness.push("Missing _tasks.md.");
+  }
+
+  if (feature.tasks.total === 0) {
+    findings.completeness.push("No individual task files were found.");
+  }
+
+  if (feature.tasks.invalidFiles.length > 0) {
+    findings.correctness.push(`Task frontmatter needs repair: ${feature.tasks.invalidFiles.join(", ")}.`);
+  }
+
+  if (masterList.present && masterList.error) {
+    findings.correctness.push(`_tasks.md could not be parsed cleanly: ${masterList.error}.`);
+  }
+}
+
+async function checkTaskConsistency(feature, findings, projectRoot, validateCodePaths = false) {
+  const { masterList } = feature.tasks;
+  const taskMap = new Map(feature.tasks.files.map((task) => [task.id, task]));
 
   for (const task of feature.tasks.files) {
     if (task.status === "unknown") {
@@ -244,7 +318,9 @@ async function verifyFeature(feature, projectRoot, workspace, validateCodePaths,
       }
     }
   }
+}
 
+async function checkReviewAndWarnings(feature, findings, projectRoot, workspace, validateCodePaths) {
   const reviewRoots = collectReviewReferenceRoots(feature, workspace, projectRoot);
   for (const reviewDirectory of feature.reviews.directories) {
     for (const issue of reviewDirectory.issues) {
@@ -274,43 +350,6 @@ async function verifyFeature(feature, projectRoot, workspace, validateCodePaths,
   for (const warning of feature.warnings) {
     findings.warnings.push(warning);
   }
-
-  const planningReadiness = gate === "planning-ready"
-    ? await collectPlanningReadiness({ featureDirectory: feature.directory })
-    : null;
-  if (planningReadiness) {
-    for (const category of Object.keys(findings)) {
-      findings[category].push(...planningReadiness.findings[category]);
-    }
-  }
-
-  const counts = {
-    completeness: findings.completeness.length,
-    correctness: findings.correctness.length,
-    coherence: findings.coherence.length,
-    warnings: findings.warnings.length
-  };
-  const verdict = counts.completeness + counts.correctness + counts.coherence === 0 ? "PASS" : "FAIL";
-
-  return {
-    name: feature.name,
-    id: feature.id,
-    qualifiedId: feature.qualifiedId,
-    initiative: feature.initiative,
-    parentDocuments: feature.parentDocuments,
-    initiativePrdPresent: feature.initiativePrdPresent,
-    mode: feature.mode,
-    directory: feature.directory,
-    workflowRoot: feature.workflowRoot,
-    phase: feature.phase,
-    verdict,
-    findings,
-    counts,
-    projects: feature.projects,
-    artifacts: feature.artifacts,
-    nextStep: feature.nextStep,
-    ...(planningReadiness ? { planningReadiness } : {})
-  };
 }
 
 function sameDependencies(left, right) {
