@@ -4,12 +4,13 @@ Este guia permite reproduzir a contribuição em um checkout do `flow-sdd` públ
 
 ## Executar a implementação em outra máquina
 
-Em um diretório de trabalho novo, obtenha a branch da contribuição. Depois do merge, use `main` no lugar de `feat/planning-stage-preflight`.
+Em um diretório de trabalho novo, obtenha a revisão do [PR nº 2](https://github.com/Rafael-Messias/flow-sdd/pull/2) diretamente do repositório original. Essa referência também funciona para contribuições enviadas por um fork.
 
 ```sh
 git clone https://github.com/Rafael-Messias/flow-sdd.git
 cd flow-sdd
-git switch feat/planning-stage-preflight
+git fetch origin refs/pull/2/head:refs/heads/review/planning-preflight
+git switch review/planning-preflight
 npm ci
 npm run build
 npm run lint
@@ -62,7 +63,7 @@ Para reaplicar exatamente o patch em uma branch de trabalho, execute os comandos
 
 ```sh
 git switch -c reproduce/planning-preflight 3deef00838530260a99c6d821a043ce513d7baba
-git cherry-pick 3deef00838530260a99c6d821a043ce513d7baba..origin/feat/planning-stage-preflight
+git cherry-pick 3deef00838530260a99c6d821a043ce513d7baba..review/planning-preflight
 ```
 
 Para implementar em outra revisão, use a sequência abaixo. Ela descreve as interfaces e os testes necessários, independentemente da organização interna do checkout.
