@@ -36,92 +36,88 @@ const KIND_ALIASES = new Map([
   ["wiring", "composition"]
 ]);
 
-export async function collectPlanningReadiness({ featureDirectory }) {
-  const findings = createFindings();
-  const artifacts = await readPlanningArtifacts(featureDirectory);
-  const prd = inspectArtifact(artifacts.prd, "capabilities");
-  const baselineEvidence = inspectArtifact(artifacts.baseline, "evidence");
-  const baselineAbsence = inspectArtifact(artifacts.baseline, "absence");
-  const techspecComponents = inspectArtifact(artifacts.techspec, "components");
-  const taskInspections = artifacts.tasks.map((task) => inspectTask(task));
-  const capIds = prd.definitions;
-  const evidenceIds = baselineEvidence.definitions;
-  const absenceIds = baselineAbsence.definitions;
-  const componentIds = techspecComponents.definitions;
+export const PLANNING_STAGES = ["prd", "baseline", "techspec", "tasks"];
 
-  requireArtifact(artifacts.prd, "_prd.md", findings);
-  requireArtifact(artifacts.baseline, "_baseline.md", findings);
-  requireArtifact(artifacts.techspec, "_techspec.md", findings);
-  if (artifacts.tasks.length === 0) {
-    findings.completeness.push("Planning Ready requires at least one task_*.md file.");
+export function validatePlanningOptions({ gate, stage, drafts }) {
+  if (stage != null && gate != null) {
+    throw new Error("--stage and --gate cannot be used together.");
   }
+  if (stage != null && !PLANNING_STAGES.includes(stage)) {
+    throw new Error(`Unsupported --stage '${stage}'. Expected one of: ${PLANNING_STAGES.join(", ")}.`);
+  }
+  if (drafts && !stage) {
+    throw new Error("--drafts requires --stage.");
+  }
+}
 
-  requireIds(prd.definitions, "CAP", "_prd.md capability matrix", findings);
-  requireIds(baselineEvidence.definitions, "EVD", "_baseline.md evidence inventory", findings);
-  requireIds(baselineAbsence.definitions, "ABS", "_baseline.md absence searches", findings);
-  requireIds(techspecComponents.definitions, "CMP", "_techspec.md component inventory", findings);
-  reportDuplicateDefinitions(prd.duplicates, "_prd.md", findings);
-  reportDuplicateDefinitions(baselineEvidence.duplicates, "_baseline.md", findings);
-  reportDuplicateDefinitions(baselineAbsence.duplicates, "_baseline.md", findings);
-  reportDuplicateDefinitions(techspecComponents.duplicates, "_techspec.md", findings);
+export async function collectPlanningReadiness({ featureDirectory, stage, drafts = false, findings = createFindings() }) {
+  const stages = PLANNING_STAGES.slice(0, PLANNING_STAGES.indexOf(stage ?? "tasks") + 1);
+  const artifacts = await readPlanningArtifacts(featureDirectory, stages, drafts);
   reportPlaceholders(artifacts, findings);
-  validateDefinitionLinks(artifacts.baseline, "evidence", capIds, "CAP", findings);
-  validateDefinitionLinks(artifacts.baseline, "absence", capIds, "CAP", findings);
-  validateDefinitionLinks(artifacts.techspec, "components", capIds, "CAP", findings);
-  validateComponentEvidenceLinks(artifacts.techspec, evidenceIds, absenceIds, findings);
 
-  if (artifacts.techspec && !/\b(?:deltas?\s+(?:t[eé]cnicos?|de\s+implementa[cç][aã]o)|technical\s+deltas?)\b/i.test(artifacts.techspec.contents)) {
-    findings.completeness.push("_techspec.md is missing an explicit technical deltas section.");
+  const { prd, baseline, techspec, tasks } = artifacts;
+  const requirement = stage ? "Planning preflight" : "Planning Ready";
+  requireArtifact(prd, "_prd.md", requirement, findings);
+  const capIds = checkDefinitions(prd, "capabilities", "CAP", "_prd.md", "capability matrix", findings);
+  let evidenceIds = new Set();
+  let absenceIds = new Set();
+  if (stages.includes("baseline")) {
+    requireArtifact(baseline, "_baseline.md", requirement, findings);
+    evidenceIds = checkDefinitions(baseline, "evidence", "EVD", "_baseline.md", "evidence inventory", findings);
+    absenceIds = checkDefinitions(baseline, "absence", "ABS", "_baseline.md", "absence searches", findings);
+    validateDefinitionLinks(baseline, "evidence", capIds, "CAP", findings);
+    validateDefinitionLinks(baseline, "absence", capIds, "CAP", findings);
+    checkReferences(baseline, "CAP", capIds, { requireAll: true }, findings);
   }
 
-  checkReferences("_baseline.md", artifacts.baseline, "CAP", capIds, { requireAll: true }, findings);
-  checkReferences("_techspec.md", artifacts.techspec, "CAP", capIds, { requireAll: true }, findings);
-  checkReferences("_techspec.md", artifacts.techspec, "EVD", evidenceIds, { requireAll: false }, findings);
-  checkReferences("_techspec.md", artifacts.techspec, "ABS", absenceIds, { requireAll: false }, findings);
+  let componentIds = new Set();
+  let techspecFootprint = createFootprint();
+  if (stages.includes("techspec")) {
+    requireArtifact(techspec, "_techspec.md", requirement, findings);
+    componentIds = checkDefinitions(techspec, "components", "CMP", "_techspec.md", "component inventory", findings);
+    validateDefinitionLinks(techspec, "components", capIds, "CAP", findings);
+    validateComponentEvidenceLinks(techspec, evidenceIds, absenceIds, findings);
+    checkReferences(techspec, "CAP", capIds, { requireAll: true }, findings);
+    checkReferences(techspec, "EVD", evidenceIds, { requireAll: false }, findings);
+    checkReferences(techspec, "ABS", absenceIds, { requireAll: false }, findings);
+    techspecFootprint = checkTechspecFootprint(techspec, componentIds, findings);
+  }
 
   const taskCapabilityRefs = new Set();
   const taskComponentRefs = new Set();
-  for (const task of taskInspections) {
-    const capabilities = readTaskIdList(task, "capabilities", "CAP", capIds, findings);
-    const components = readTaskIdList(task, "components", "CMP", componentIds, findings);
-    reportUnknownIds(task.name, collectIds(task.contents, "capabilities"), capIds, "CAP", findings);
-    reportUnknownIds(task.name, collectIds(task.contents, "components"), componentIds, "CMP", findings);
-    task.capabilities = capabilities;
-    task.components = components;
-    capabilities.forEach((id) => taskCapabilityRefs.add(id));
-    components.forEach((id) => taskComponentRefs.add(id));
-  }
-  reportMissingCoverage("Tasks", capIds, taskCapabilityRefs, "CAP", findings);
-  reportMissingCoverage("Tasks", componentIds, taskComponentRefs, "CMP", findings);
-
-  const techspecFootprint = collectTechspecFootprint(artifacts.techspec?.contents ?? "", findings);
-  const taskFootprint = collectTaskFootprint(taskInspections, findings);
-  if (componentIds.size > 0 && techspecFootprint.items.size === 0) {
-    findings.completeness.push("_techspec.md defines components but no nominal footprint entries.");
-  }
-  for (const componentId of sorted(componentIds)) {
-    if (!(techspecFootprint.byComponent.get(componentId)?.size > 0)) {
-      findings.completeness.push(`_techspec.md component ${componentId} has no nominal footprint entries.`);
+  let taskFootprint = createFootprint();
+  if (stages.includes("tasks")) {
+    if (!stage && tasks.length === 0) {
+      findings.completeness.push("Planning Ready requires at least one task_*.md file.");
     }
-  }
-  for (const componentId of sorted(techspecFootprint.byComponent.keys())) {
-    if (!componentIds.has(componentId)) {
-      findings.correctness.push(`_techspec.md footprint references unknown component ${componentId}.`);
+    const taskInspections = tasks.map(inspectTask);
+    for (const task of taskInspections) {
+      const capabilities = readTaskIdList(task, "capabilities", "CAP", capIds, findings);
+      const components = readTaskIdList(task, "components", "CMP", componentIds, findings);
+      reportUnknownIds(task.name, collectIds(task.contents, "capabilities"), capIds, "CAP", findings);
+      reportUnknownIds(task.name, collectIds(task.contents, "components"), componentIds, "CMP", findings);
+      task.capabilities = capabilities;
+      task.components = components;
+      capabilities.forEach((id) => taskCapabilityRefs.add(id));
+      components.forEach((id) => taskComponentRefs.add(id));
     }
-  }
-  for (const task of taskInspections) {
-    if (!(taskFootprint.byTask.get(task.name)?.size > 0)) {
-      findings.completeness.push(`${task.name} has no structured authorized footprint entries.`);
+    reportMissingCoverage("Tasks", capIds, taskCapabilityRefs, "CAP", findings);
+    reportMissingCoverage("Tasks", componentIds, taskComponentRefs, "CMP", findings);
+    taskFootprint = collectTaskFootprint(taskInspections, findings);
+    for (const task of taskInspections) {
+      if (!(taskFootprint.byTask.get(task.name)?.size > 0)) {
+        findings.completeness.push(`${task.name} has no structured authorized footprint entries.`);
+      }
     }
+    compareFootprints(techspecFootprint, taskFootprint, findings);
   }
-  compareFootprints(techspecFootprint, taskFootprint, findings);
 
   normalizeFindings(findings);
   const counts = countFindings(findings);
   const verdict = counts.completeness + counts.correctness + counts.coherence === 0 ? "PASS" : "FAIL";
 
   return {
-    gate: "planning-ready",
+    ...(stage ? { stage, drafts } : { gate: "planning-ready" }),
     verdict,
     findings,
     counts,
@@ -140,7 +136,7 @@ export async function collectPlanningReadiness({ featureDirectory }) {
   };
 }
 
-async function readPlanningArtifacts(featureDirectory) {
+async function readPlanningArtifacts(featureDirectory, stages, drafts) {
   const entries = await fs.readdir(featureDirectory, { withFileTypes: true });
   const fileNames = entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
   const read = async (name) => {
@@ -150,12 +146,47 @@ async function readPlanningArtifacts(featureDirectory) {
     return { name, contents: await fs.readFile(path.join(featureDirectory, name), "utf8") };
   };
 
-  return {
-    prd: await read("_prd.md"),
-    baseline: await read("_baseline.md"),
-    techspec: await read("_techspec.md"),
-    tasks: await Promise.all(fileNames.filter((name) => TASK_FILE_PATTERN.test(name)).sort().map(read))
-  };
+  const artifacts = { tasks: [] };
+  for (const stage of stages) {
+    if (stage === "tasks") {
+      artifacts.tasks = await Promise.all(fileNames.filter((name) => TASK_FILE_PATTERN.test(name)).sort().map(read));
+    } else {
+      const draft = `_${stage}.draft.md`;
+      artifacts[stage] = await read(drafts && fileNames.includes(draft) ? draft : `_${stage}.md`);
+    }
+  }
+  return artifacts;
+}
+
+function checkDefinitions(artifact, family, prefix, canonicalName, description, findings) {
+  const name = artifact?.name ?? canonicalName;
+  const { definitions, duplicates } = inspectArtifact(artifact, family);
+  requireIds(definitions, prefix, `${name} ${description}`, findings);
+  reportDuplicateDefinitions(duplicates, name, findings);
+  return definitions;
+}
+
+function checkTechspecFootprint(techspec, componentIds, findings) {
+  const name = techspec?.name ?? "_techspec.md";
+  if (techspec && !/\b(?:deltas?\s+(?:t[eé]cnicos?|de\s+implementa[cç][aã]o)|technical\s+deltas?)\b/i.test(techspec.contents)) {
+    findings.completeness.push(`${name} is missing an explicit technical deltas section.`);
+  }
+
+  const techspecFootprint = collectTechspecFootprint(techspec?.contents ?? "", name, findings);
+  if (componentIds.size > 0 && techspecFootprint.items.size === 0) {
+    findings.completeness.push(`${name} defines components but no nominal footprint entries.`);
+  }
+  for (const componentId of sorted(componentIds)) {
+    if (!(techspecFootprint.byComponent.get(componentId)?.size > 0)) {
+      findings.completeness.push(`${name} component ${componentId} has no nominal footprint entries.`);
+    }
+  }
+  for (const componentId of sorted(techspecFootprint.byComponent.keys())) {
+    if (!componentIds.has(componentId)) {
+      findings.correctness.push(`${name} footprint references unknown component ${componentId}.`);
+    }
+  }
+  return techspecFootprint;
 }
 
 function inspectArtifact(artifact, family) {
@@ -268,9 +299,9 @@ function collectIds(contents, family) {
   return new Set([...String(contents).matchAll(pattern)].map((match) => match[0].toUpperCase()));
 }
 
-function requireArtifact(artifact, name, findings) {
+function requireArtifact(artifact, name, requirement, findings) {
   if (!artifact) {
-    findings.completeness.push(`Planning Ready requires ${name}.`);
+    findings.completeness.push(`${requirement} requires ${name}.`);
   }
 }
 
@@ -339,23 +370,23 @@ function validateComponentEvidenceLinks(artifact, evidenceIds, absenceIds, findi
       + [...absence].filter((id) => absenceIds.has(id)).length;
     for (const componentId of componentIds) {
       if (knownReferenceCount === 0) {
-        findings.coherence.push(`_techspec.md definition ${componentId} does not trace a known EVD-### or ABS-### baseline identifier.`);
+        findings.coherence.push(`${artifact.name} definition ${componentId} does not trace a known EVD-### or ABS-### baseline identifier.`);
       }
     }
   }
 }
 
-function checkReferences(label, artifact, prefix, knownIds, { requireAll }, findings) {
+function checkReferences(artifact, prefix, knownIds, { requireAll }, findings) {
   if (!artifact || knownIds.size === 0) {
     return;
   }
   const family = familyForPrefix(prefix);
   const references = collectIds(artifact.contents, family);
-  reportUnknownIds(label, references, knownIds, prefix, findings);
+  reportUnknownIds(artifact.name, references, knownIds, prefix, findings);
   if (requireAll) {
-    reportMissingCoverage(label, knownIds, references, prefix, findings);
+    reportMissingCoverage(artifact.name, knownIds, references, prefix, findings);
   } else if (references.size === 0) {
-    findings.completeness.push(`${label} does not reference any ${prefix}-### identifier from the baseline.`);
+    findings.completeness.push(`${artifact.name} does not reference any ${prefix}-### identifier from the baseline.`);
   }
 }
 
@@ -384,7 +415,7 @@ function familyForPrefix(prefix) {
   }[prefix];
 }
 
-function collectTechspecFootprint(contents, findings) {
+function collectTechspecFootprint(contents, name, findings) {
   const footprint = createFootprint();
   let inFootprintSection = false;
 
@@ -396,7 +427,7 @@ function collectTechspecFootprint(contents, findings) {
     if (!inFootprintSection) {
       continue;
     }
-    const row = parseFootprintRow(rawLine, "_techspec.md", findings);
+    const row = parseFootprintRow(rawLine, name, findings);
     if (row) {
       addFootprintItem(footprint, row, null, findings);
     }

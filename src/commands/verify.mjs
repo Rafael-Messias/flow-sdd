@@ -13,7 +13,9 @@ export async function runVerify({ options, context }) {
     feature: options.feature,
     initiative: options.initiative,
     config,
-    gate
+    gate,
+    stage: options.stage,
+    drafts: options.drafts
   });
 
   const payload = {
@@ -57,9 +59,16 @@ function renderHumanVerify(payload, stdout) {
   if (payload.gate) {
     stdout.write(`Gate: ${payload.gate}\n`);
   }
+  if (payload.stage) {
+    stdout.write(`Planning preflight: ${payload.stage} (drafts: ${payload.drafts ? "preferred" : "off"})\n`);
+  }
   stdout.write(`Verdict: ${payload.verdict}\n`);
 
   if (payload.mode === "empty") {
+    if (payload.stage) {
+      stdout.write("\nNo workflow features found. Planning preflight requires at least one feature.\n");
+      return;
+    }
     stdout.write(payload.gate
       ? "\nNo workflow features found. The requested gate cannot pass.\n"
       : "\nNo workflow features found. Nothing to verify.\n");
@@ -77,10 +86,19 @@ function renderHumanVerify(payload, stdout) {
     stdout.write("\nFeatures\n");
     for (const feature of payload.features) {
       stdout.write(`- ${formatFeatureId(feature)}: ${feature.verdict} (${feature.phase})\n`);
-      stdout.write(`  next: ${formatNextStep(feature.nextStep)}\n`);
+      if (!payload.stage) {
+        stdout.write(`  next: ${formatNextStep(feature.nextStep)}\n`);
+      }
       stdout.write(`  findings: completeness ${feature.counts.completeness}, correctness ${feature.counts.correctness}, coherence ${feature.counts.coherence}, warnings ${feature.counts.warnings}\n`);
+      if (payload.stage) {
+        for (const entry of Object.values(feature.findings).flat()) {
+          stdout.write(`  - ${entry}\n`);
+        }
+      }
     }
-    stdout.write(`\nRecommendation: ${formatNextStep(payload.nextStep)}\n`);
+    if (!payload.stage) {
+      stdout.write(`\nRecommendation: ${formatNextStep(payload.nextStep)}\n`);
+    }
     return;
   }
 
@@ -91,7 +109,9 @@ function renderFeature(feature, stdout) {
   stdout.write(`\nFeature: ${formatFeatureId(feature)}\n`);
   stdout.write(`Directory: ${feature.directory}\n`);
   stdout.write(`Phase: ${feature.phase}\n`);
-  stdout.write(`Next step: ${formatNextStep(feature.nextStep)}\n`);
+  if (!feature.planningPreflight) {
+    stdout.write(`Next step: ${formatNextStep(feature.nextStep)}\n`);
+  }
   stdout.write(`Verdict: ${feature.verdict}\n`);
 
   if (feature.projects.items.length > 0) {

@@ -40,6 +40,18 @@ Leia `references/planning-context-isolation.md` antes de despachar o primeiro wo
 
 Se a demanda abranger varias features ou ainda exigir definir uma fronteira de iniciativa, encaminhe para `flow-initiative` em vez de criar uma feature arbitraria.
 
+## Preflight opcional por fase
+
+Durante a revisao, voce pode conferir o planejamento ate a fase desejada com `--stage`. As verificacoes sao cumulativas na ordem `prd`, `baseline`, `techspec` e `tasks`. O exemplo abaixo confere o PRD antes da promocao.
+
+```sh
+flow-sdd verify --project <workspace> --feature <id-ou-path> --stage prd --drafts
+```
+
+Use `--drafts` somente com `--stage`. A opcao prefere o draft de cada documento (PRD, baseline e TechSpec) e usa o canonico quando aquele draft estiver ausente. Um draft vazio ou invalido falha. Sem a opcao, a verificacao usa os canonicos. A lista e os arquivos de tarefas sao sempre canonicos.
+
+O preflight apenas le os artefatos. Um `PASS` nao aprova a fase, nao promove drafts e nao substitui a aprovacao explicita nem o gate `--gate planning-ready`. Execute o gate separadamente depois da promocao, quando solicitado.
+
 ## Fluxo
 
 1. Resolva o diretorio de planejamento.
